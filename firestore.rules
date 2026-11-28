@@ -230,7 +230,8 @@ service cloud.firestore {
         'countryCode', 'countryName', 'stateCode', 'stateName', 'city',
         'locality', 'pincode', 'hospitalLat', 'hospitalLng',
         'notes', 'status', 'hospitalVerifiedAt', 'donorsNotifiedAt', 'notifiedDonorCount',
-        'createdAt', 'updatedAt', 'fulfilledAt', 'cancelledAt', 'cancelledBy'
+        'createdAt', 'updatedAt', 'fulfilledAt', 'cancelledAt', 'cancelledBy',
+        'acceptedResponseCount', 'verifiedResponseCount'
       ])
       && !('contact' in data)
       && data.createdBy is string && isValidId(data.createdBy)
@@ -264,7 +265,9 @@ service cloud.firestore {
       && data.updatedAt is timestamp
       && (data.fulfilledAt == null || data.fulfilledAt is timestamp)
       && (data.cancelledAt == null || data.cancelledAt is timestamp)
-      && data.cancelledBy is string && data.cancelledBy.size() <= 128;
+      && data.cancelledBy is string && data.cancelledBy.size() <= 128
+      && (!('acceptedResponseCount' in data) || (data.acceptedResponseCount is int && data.acceptedResponseCount >= 0 && data.acceptedResponseCount <= 1000))
+      && (!('verifiedResponseCount' in data) || (data.verifiedResponseCount is int && data.verifiedResponseCount >= 0 && data.verifiedResponseCount <= 1000));
     }
 
     function isValidLegacyEmergencyRequest(data) {
@@ -296,7 +299,7 @@ service cloud.firestore {
       && isValidOptionalCoord(data.hospitalLng, -180, 180)
       && data.contact is string && data.contact.size() >= 3 && data.contact.size() <= 150
       && data.notes is string && data.notes.size() <= 300
-      && data.status is string && data.status in ['active', 'fulfilled']
+      && data.status is string && data.status in ['active', 'fulfilled', 'cancelled']
       && data.createdAt is timestamp
       && data.updatedAt is timestamp
       && (data.fulfilledAt == null || data.fulfilledAt is timestamp);
@@ -402,7 +405,8 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'recipientId', 'senderId', 'requestId', 'bloodGroup', 'units', 'urgency',
         'hospitalName', 'city', 'locality', 'stateName', 'countryName',
-        'hospitalLat', 'hospitalLng', 'sameLocality', 'read', 'createdAt'
+        'hospitalLat', 'hospitalLng', 'sameLocality', 'read', 'createdAt',
+        'kind', 'message'
       ])
       && !('contact' in data)
       && data.recipientId is string && isValidId(data.recipientId)
@@ -420,6 +424,8 @@ service cloud.firestore {
       && isValidOptionalCoord(data.hospitalLng, -180, 180)
       && data.sameLocality is bool
       && data.read is bool
+      && (!('kind' in data) || (data.kind is string && data.kind in ['emergency_alert', 'request_cancelled']))
+      && (!('message' in data) || (data.message is string && data.message.size() <= 300))
       && data.createdAt is timestamp;
     }
 
@@ -434,7 +440,7 @@ service cloud.firestore {
         'participantIds', 'p1Uid', 'p2Uid', 'p1Username', 'p2Username',
         'p1Unread', 'p2Unread', 'blockedByP1', 'blockedByP2',
         'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-        'createdAt', 'updatedAt'
+        'createdAt', 'updatedAt', 'p1Deleted', 'p2Deleted'
       ])
       && data.p1Uid is string && isValidId(data.p1Uid)
       && data.p2Uid is string && isValidId(data.p2Uid)
@@ -449,6 +455,8 @@ service cloud.firestore {
       && data.p2Unread is int && data.p2Unread >= 0 && data.p2Unread <= 100000
       && data.blockedByP1 is bool
       && data.blockedByP2 is bool
+      && (!('p1Deleted' in data) || data.p1Deleted is bool)
+      && (!('p2Deleted' in data) || data.p2Deleted is bool)
       && data.lastMessageText is string && data.lastMessageText.size() <= 1000
       && data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128
       && (data.lastMessageAt == null || data.lastMessageAt is timestamp)
@@ -935,6 +943,8 @@ service cloud.firestore {
         && incoming().fulfilledAt == null
         && incoming().cancelledAt == null
         && incoming().cancelledBy == ''
+        && (!('acceptedResponseCount' in incoming()) || incoming().acceptedResponseCount == 0)
+        && (!('verifiedResponseCount' in incoming()) || incoming().verifiedResponseCount == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/hospitals/$(incoming().hospitalId))
@@ -948,7 +958,6 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid)).data.updatedAt == request.time;
 
       allow update: if isVerifiedUser()
-        && isAccountActive(request.auth.uid)
         && isValidId(requestId)
         && existing().status in [
           'submitted', 'hospital_verified', 'donors_notified',
@@ -960,7 +969,8 @@ service cloud.firestore {
         && (
           // Action 1: Assigned approved hospital verifies submitted request, confirms urgency, and notifies donors
           (
-            isValidNewEmergencyRequest(incoming())
+            isAccountActive(request.auth.uid)
+            && isValidNewEmergencyRequest(incoming())
             && isApprovedHospital(request.auth.uid)
             && existing().hospitalId == request.auth.uid
             && existing().status == 'submitted'
@@ -983,7 +993,8 @@ service cloud.firestore {
           ||
           // Action 2: Assigned approved hospital transitions hospital_verified -> donors_notified or re-notifies
           (
-            isValidNewEmergencyRequest(incoming())
+            isAccountActive(request.auth.uid)
+            && isValidNewEmergencyRequest(incoming())
             && isApprovedHospital(request.auth.uid)
             && existing().hospitalId == request.auth.uid
             && existing().status in [
@@ -999,31 +1010,42 @@ service cloud.firestore {
             ])
           )
           ||
-          // Action 3: Eligible donor accepts a notified request -> transitions donors_notified -> donor_accepted
+          // Action 3: Eligible donor accepts/declines a notified request -> updates status and acceptedResponseCount
           (
-            isValidNewEmergencyRequest(incoming())
-            && existing().status in ['hospital_verified', 'donors_notified']
-            && incoming().status == 'donor_accepted'
+            isAccountActive(request.auth.uid)
+            && isValidNewEmergencyRequest(incoming())
+            && existing().status in [
+              'hospital_verified', 'donors_notified',
+              'donor_accepted', 'donor_verified', 'contacts_shared'
+            ]
+            && incoming().status in [
+              'hospital_verified', 'donors_notified',
+              'donor_accepted', 'donor_verified', 'contacts_shared'
+            ]
             && request.auth.uid != existing().createdBy
             && request.auth.uid != existing().hospitalId
             && existsAfter(/databases/$(database)/documents/request_responses/$(requestId + '__' + request.auth.uid))
-            && getAfter(/databases/$(database)/documents/request_responses/$(requestId + '__' + request.auth.uid)).data.status == 'donor_accepted'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/request_responses/$(requestId + '__' + request.auth.uid)).data.status in ['donor_accepted', 'donor_declined']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedResponseCount', 'updatedAt'])
           )
           ||
           // Action 4: Assigned approved hospital verifies accepting donor & shares contacts
           (
-            isValidNewEmergencyRequest(incoming())
+            isAccountActive(request.auth.uid)
+            && isValidNewEmergencyRequest(incoming())
             && isApprovedHospital(request.auth.uid)
             && existing().hospitalId == request.auth.uid
             && existing().status in ['donors_notified', 'donor_accepted', 'donor_verified', 'contacts_shared']
             && incoming().status in ['donor_verified', 'contacts_shared']
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'acceptedResponseCount', 'verifiedResponseCount', 'updatedAt'
+            ])
           )
           ||
           // Action 5: Assigned approved hospital marks donation completed and closes once all units are met
           (
-            isValidNewEmergencyRequest(incoming())
+            isAccountActive(request.auth.uid)
+            && isValidNewEmergencyRequest(incoming())
             && isApprovedHospital(request.auth.uid)
             && existing().hospitalId == request.auth.uid
             && existing().status in ['donors_notified', 'donor_accepted', 'donor_verified', 'contacts_shared']
@@ -1035,19 +1057,22 @@ service cloud.firestore {
                 && incoming().fulfilledAt == request.time)
               ||
               (incoming().unitsCompleted < existing().units
-                && incoming().status == existing().status
+                && incoming().status in ['hospital_verified', 'donors_notified', 'donor_accepted', 'donor_verified', 'contacts_shared']
                 && incoming().fulfilledAt == existing().fulfilledAt)
             )
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'unitsCompleted', 'status', 'fulfilledAt', 'updatedAt'
+              'unitsCompleted', 'status', 'verifiedResponseCount', 'fulfilledAt', 'updatedAt'
             ])
           )
           ||
-          // Action 6: Cancel request by creator or assigned hospital
+          // Action 6: Cancel request by creator (allowed even if flagged for account deletion) or assigned active hospital
           (
             isValidNewEmergencyRequest(incoming())
             && 'hospitalId' in existing()
-            && (existing().createdBy == request.auth.uid || existing().hospitalId == request.auth.uid)
+            && (
+              existing().createdBy == request.auth.uid
+              || (existing().hospitalId == request.auth.uid && isAccountActive(request.auth.uid))
+            )
             && incoming().status == 'cancelled'
             && incoming().cancelledBy == request.auth.uid
             && incoming().cancelledAt == request.time
@@ -1056,15 +1081,45 @@ service cloud.firestore {
             ])
           )
           ||
-          // Action 7: Legacy active request fulfillment by creator
+          // Action 7: Legacy active request fulfillment or cancellation by creator
           (
             !('hospitalId' in existing())
             && existing().status == 'active'
             && existing().createdBy == request.auth.uid
             && isValidLegacyEmergencyRequest(incoming())
-            && incoming().status == 'fulfilled'
-            && incoming().fulfilledAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fulfilledAt', 'updatedAt'])
+            && (
+              (isAccountActive(request.auth.uid)
+                && incoming().status == 'fulfilled'
+                && incoming().fulfilledAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fulfilledAt', 'updatedAt']))
+              ||
+              (incoming().status == 'cancelled'
+                && incoming().fulfilledAt == existing().fulfilledAt
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            )
+          )
+          ||
+          // Action 8: Accepting/verified donor deletes their own response during account deletion and recalculates status
+          (
+            isValidNewEmergencyRequest(incoming())
+            && 'hospitalId' in existing()
+            && existing().status in [
+              'hospital_verified', 'donors_notified',
+              'donor_accepted', 'donor_verified', 'contacts_shared'
+            ]
+            && exists(/databases/$(database)/documents/request_responses/$(requestId + '__' + request.auth.uid))
+            && get(/databases/$(database)/documents/request_responses/$(requestId + '__' + request.auth.uid)).data.donorUid == request.auth.uid
+            && get(/databases/$(database)/documents/request_responses/$(requestId + '__' + request.auth.uid)).data.status in [
+              'donor_accepted', 'donor_verified', 'contacts_shared'
+            ]
+            && !existsAfter(/databases/$(database)/documents/request_responses/$(requestId + '__' + request.auth.uid))
+            && incoming().status in [
+              'hospital_verified', 'donors_notified',
+              'donor_accepted', 'donor_verified', 'contacts_shared'
+            ]
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'acceptedResponseCount', 'verifiedResponseCount', 'updatedAt'
+            ])
           )
         );
 
@@ -1092,7 +1147,10 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/emergency_requests/$(requestId)).data.createdBy == request.auth.uid
         && getAfter(/databases/$(database)/documents/emergency_requests/$(requestId)).data.hospitalId == incoming().hospitalId;
 
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(requestId)
+        && existing().requesterUid == request.auth.uid;
     }
 
     match /request_responses/{responseId} {
@@ -1138,7 +1196,6 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/donors_public/$(request.auth.uid)).data.bloodGroup == incoming().bloodGroup;
 
       allow update: if isVerifiedUser()
-        && isAccountActive(request.auth.uid)
         && isValidId(responseId)
         && isValidRequestResponse(incoming(), responseId)
         && incoming().requestId == existing().requestId
@@ -1150,7 +1207,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           // Action 1: Donor switches between accepted and declined before hospital verification
-          (existing().donorUid == request.auth.uid
+          (isAccountActive(request.auth.uid)
+            && existing().donorUid == request.auth.uid
             && existing().status in ['donor_accepted', 'donor_declined']
             && incoming().status in ['donor_accepted', 'donor_declined']
             && incoming().verifiedBy == ''
@@ -1161,7 +1219,8 @@ service cloud.firestore {
             ]))
           ||
           // Action 2: Assigned approved hospital verifies accepting donor and shares contacts
-          (isApprovedHospital(request.auth.uid)
+          (isAccountActive(request.auth.uid)
+            && isApprovedHospital(request.auth.uid)
             && existing().hospitalId == request.auth.uid
             && existing().status == 'donor_accepted'
             && incoming().status in ['donor_verified', 'contacts_shared']
@@ -1174,7 +1233,8 @@ service cloud.firestore {
             ]))
           ||
           // Action 3: Assigned approved hospital marks donation completed (atomically creates Thank You card)
-          (isApprovedHospital(request.auth.uid)
+          (isAccountActive(request.auth.uid)
+            && isApprovedHospital(request.auth.uid)
             && existing().hospitalId == request.auth.uid
             && existing().status in ['donor_verified', 'contacts_shared']
             && incoming().status == 'donation_completed'
@@ -1186,14 +1246,17 @@ service cloud.firestore {
               'status', 'completedBy', 'completedAt', 'updatedAt'
             ]))
           ||
-          // Action 4: Cancel response when request is cancelled by requester or assigned hospital
-          ((existing().requesterUid == request.auth.uid || existing().hospitalId == request.auth.uid)
+          // Action 4: Cancel response when request is cancelled by requester or assigned active hospital
+          ((existing().requesterUid == request.auth.uid
+              || (existing().hospitalId == request.auth.uid && isAccountActive(request.auth.uid)))
             && existing().status in ['donor_accepted', 'donor_verified', 'contacts_shared']
             && incoming().status == 'cancelled'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
         );
 
-      allow delete: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(responseId)
+        && existing().donorUid == request.auth.uid;
     }
 
     match /request_donor_contacts/{responseId} {
@@ -1226,7 +1289,9 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['donorContact', 'updatedAt']);
 
-      allow delete: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(responseId)
+        && existing().donorUid == request.auth.uid;
     }
 
     match /request_shared_contacts/{responseId} {
@@ -1259,7 +1324,11 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/request_responses/$(responseId)).data.status in ['donor_verified', 'contacts_shared']
         && getAfter(/databases/$(database)/documents/request_responses/$(responseId)).data.verifiedBy == request.auth.uid;
 
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(responseId) && (
+        existing().requesterUid == request.auth.uid
+        || existing().donorUid == request.auth.uid
+      );
     }
 
     match /notifications/{notificationId} {
@@ -1267,24 +1336,40 @@ service cloud.firestore {
       allow list: if isSignedIn() && existing().recipientId == request.auth.uid;
 
       allow create: if isVerifiedUser()
-        && isAccountActive(request.auth.uid)
         && isValidId(notificationId)
         && isValidNotification(incoming())
-        && isApprovedHospital(request.auth.uid)
         && incoming().senderId == request.auth.uid
         && incoming().read == false
         && incoming().createdAt == request.time
-        && existsAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId))
-        && getAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.hospitalId == request.auth.uid
-        && getAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.hospitalVerifiedAt != null
-        && getAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.status in [
-          'hospital_verified', 'donors_notified', 'donor_accepted', 'donor_verified', 'contacts_shared'
-        ]
-        && incoming().bloodGroup == getAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.bloodGroup
-        && exists(/databases/$(database)/documents/donors_public/$(incoming().recipientId))
-        && get(/databases/$(database)/documents/donors_public/$(incoming().recipientId)).data.visibleInSearch == true
-        && get(/databases/$(database)/documents/donors_public/$(incoming().recipientId)).data.searchActiveAfterMs <= request.time.toMillis()
-        && get(/databases/$(database)/documents/donors_public/$(incoming().recipientId)).data.bloodGroup == incoming().bloodGroup;
+        && (
+          (
+            isAccountActive(request.auth.uid)
+            && isApprovedHospital(request.auth.uid)
+            && (!('kind' in incoming()) || incoming().kind == 'emergency_alert')
+            && existsAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId))
+            && getAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.hospitalId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.hospitalVerifiedAt != null
+            && getAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.status in [
+              'hospital_verified', 'donors_notified', 'donor_accepted', 'donor_verified', 'contacts_shared'
+            ]
+            && incoming().bloodGroup == getAfter(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.bloodGroup
+            && exists(/databases/$(database)/documents/donors_public/$(incoming().recipientId))
+            && get(/databases/$(database)/documents/donors_public/$(incoming().recipientId)).data.visibleInSearch == true
+            && get(/databases/$(database)/documents/donors_public/$(incoming().recipientId)).data.searchActiveAfterMs <= request.time.toMillis()
+            && get(/databases/$(database)/documents/donors_public/$(incoming().recipientId)).data.bloodGroup == incoming().bloodGroup
+          )
+          ||
+          (
+            'kind' in incoming()
+            && incoming().kind == 'request_cancelled'
+            && incoming().recipientId != request.auth.uid
+            && exists(/databases/$(database)/documents/emergency_requests/$(incoming().requestId))
+            && get(/databases/$(database)/documents/emergency_requests/$(incoming().requestId)).data.createdBy == request.auth.uid
+            && exists(/databases/$(database)/documents/request_responses/$(incoming().requestId + '__' + incoming().recipientId))
+            && get(/databases/$(database)/documents/request_responses/$(incoming().requestId + '__' + incoming().recipientId)).data.status in ['donor_accepted', 'donor_verified', 'contacts_shared']
+            && getAfter(/databases/$(database)/documents/request_responses/$(incoming().requestId + '__' + incoming().recipientId)).data.status == 'cancelled'
+          )
+        );
 
       allow update: if isVerifiedUser()
         && isValidId(notificationId)
@@ -1342,6 +1427,8 @@ service cloud.firestore {
             isAccountActive(request.auth.uid)
             && existing().blockedByP1 == false
             && existing().blockedByP2 == false
+            && (!('p1Deleted' in existing()) || existing().p1Deleted == false)
+            && (!('p2Deleted' in existing()) || existing().p2Deleted == false)
             && incoming().lastMessageSenderId == request.auth.uid
             && incoming().lastMessageText.size() >= 1
             && incoming().lastMessageAt == request.time
@@ -1395,6 +1482,32 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['p2Username', 'updatedAt'])
             && request.auth.uid == existing().p2Uid
           )
+          ||
+          (
+            request.auth.uid == existing().p1Uid
+            && incoming().p1Deleted == true
+            && incoming().p1Username == 'deleted_user'
+            && incoming().p1Unread == 0
+            && incoming().lastMessageSenderId != request.auth.uid
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'p1Deleted', 'p1Username', 'p1Unread',
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            request.auth.uid == existing().p2Uid
+            && incoming().p2Deleted == true
+            && incoming().p2Username == 'deleted_user'
+            && incoming().p2Unread == 0
+            && incoming().lastMessageSenderId != request.auth.uid
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'p2Deleted', 'p2Username', 'p2Unread',
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if false;
@@ -1418,13 +1531,21 @@ service cloud.firestore {
           && incoming().participantIds == get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
           && get(/databases/$(database)/documents/chats/$(chatId)).data.blockedByP1 == false
           && get(/databases/$(database)/documents/chats/$(chatId)).data.blockedByP2 == false
+          && (!('p1Deleted' in get(/databases/$(database)/documents/chats/$(chatId)).data)
+            || get(/databases/$(database)/documents/chats/$(chatId)).data.p1Deleted == false)
+          && (!('p2Deleted' in get(/databases/$(database)/documents/chats/$(chatId)).data)
+            || get(/databases/$(database)/documents/chats/$(chatId)).data.p2Deleted == false)
           && getAfter(/databases/$(database)/documents/chats/$(chatId)).data.lastMessageAt == request.time
           && existsAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid))
           && getAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid)).data.msgCount >= 1
           && getAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid)).data.msgCount <= 10
           && getAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid)).data.updatedAt == request.time;
 
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && existing().senderId == request.auth.uid;
       }
     }
 
@@ -1458,9 +1579,9 @@ service cloud.firestore {
         && isValidId(statId)
         && statId == 'summary'
         && isValidPublicStats(incoming())
-        && incoming().registeredDonors >= existing().registeredDonors
+        && incoming().registeredDonors >= existing().registeredDonors - 1
         && incoming().registeredDonors <= existing().registeredDonors + 1
-        && incoming().activeRequests >= existing().activeRequests - 1
+        && incoming().activeRequests >= existing().activeRequests - 25
         && incoming().activeRequests <= existing().activeRequests + 1
         && incoming().fulfilledRequests >= existing().fulfilledRequests
         && incoming().fulfilledRequests <= existing().fulfilledRequests + 1
@@ -1510,7 +1631,7 @@ service cloud.firestore {
             && incoming().assignedBy == request.auth.uid)
         );
 
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if (isAdmin() || (isVerifiedUser() && isOwner(userId))) && isValidId(userId);
     }
 
     match /hospitals/{hospitalId} {
@@ -1581,11 +1702,11 @@ service cloud.firestore {
             ]))
         );
 
-      allow delete: if isAdmin() && isValidId(hospitalId);
+      allow delete: if (isAdmin() || (isVerifiedUser() && isOwner(hospitalId))) && isValidId(hospitalId);
     }
 
     match /auth_logs/{logId} {
-      allow get, list: if isAdmin();
+      allow get, list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
 
       allow create: if isSignedIn()
         && isValidId(logId)
@@ -1595,7 +1716,19 @@ service cloud.firestore {
         && incoming().expiresAt > request.time
         && incoming().expiresAt <= request.time + duration.value(31, 'd');
 
-      allow update: if false;
+      allow update: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidAuthLog(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().uid == 'deleted'
+        && incoming().username == ''
+        && incoming().email == ''
+        && incoming().deviceId == 'deleted_redacted'
+        && incoming().ipHash == existing().ipHash
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'username', 'email', 'deviceId']);
+
       allow delete: if isAdmin() && isValidId(logId);
     }
 
@@ -1696,7 +1829,7 @@ service cloud.firestore {
             ]))
         );
 
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if (isAdmin() || (isVerifiedUser() && isOwner(userId))) && isValidId(userId);
     }
 
     match /user_rate_limits/{userId} {
@@ -1768,7 +1901,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if (isAdmin() || (isVerifiedUser() && isOwner(userId))) && isValidId(userId);
     }
 
     match /reports/{reportId} {
@@ -1836,7 +1969,10 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/request_responses/$(cardId)).data.completedBy == request.auth.uid
         && getAfter(/databases/$(database)/documents/request_responses/$(cardId)).data.completedAt == request.time;
 
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(cardId)
+        && existing().donorUid == request.auth.uid;
     }
 
     match /device_registrations/{deviceHash} {
@@ -1850,12 +1986,28 @@ service cloud.firestore {
         && incoming().expiresAt > request.time
         && incoming().expiresAt <= request.time + duration.value(31, 'd');
 
-      allow update: if false;
+      allow update: if isVerifiedUser()
+        && isValidId(deviceHash)
+        && isValidDeviceRegistration(incoming(), deviceHash)
+        && existing().registeredUid == request.auth.uid
+        && incoming().registeredUid == 'deleted'
+        && incoming().registeredUsername == ''
+        && incoming().registeredEmail == ''
+        && incoming().deviceId == 'deleted_redacted'
+        && incoming().deviceHash == existing().deviceHash
+        && incoming().ipHash == existing().ipHash
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'registeredUid', 'registeredUsername', 'registeredEmail', 'deviceId'
+        ]);
+
       allow delete: if isAdmin() && isValidId(deviceHash);
     }
 
     match /account_signups/{userId} {
-      allow get, list: if isAdmin();
+      allow get: if isAdmin() || (isSignedIn() && isValidId(userId) && isOwner(userId));
+      allow list: if isAdmin();
 
       allow create: if isSignedIn()
         && isValidId(userId)
@@ -1869,7 +2021,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/device_registrations/$(incoming().deviceHash)).data.registeredUid == request.auth.uid;
 
       allow update: if false;
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if (isAdmin() || (isVerifiedUser() && isOwner(userId))) && isValidId(userId);
     }
   }
 }

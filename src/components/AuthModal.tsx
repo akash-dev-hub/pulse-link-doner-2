@@ -65,7 +65,7 @@ function PrivacyNoticeBox({
         <div className="space-y-1">
           <p className="text-xs font-semibold text-slate-900">Privacy &amp; Anti-Fraud Notice</p>
           <p className="text-[11px] text-slate-600 leading-relaxed">
-            To prevent duplicate spam accounts and protect donors, we record your user ID, a random device ID stored on this browser, signup/login time, and a one-way keyed hash of your IP address (never your raw IP). Each device can create only 1 new account, and if more than 3 accounts are created from one IP in 24 hours they are flagged for admin review. Records are readable only by admins and deleted automatically after 30 days.
+            To prevent duplicate spam accounts and protect donors, we record your user ID, a random device ID stored on this browser, signup/login time, and a one-way keyed hash of your IP address (never your raw IP). Each device can create only 1 new account, and if more than 3 accounts are created from one IP in 24 hours they are flagged for admin review. Records are readable only by admins and deleted automatically after 30 days. If you delete your account, your profile, contacts, donor listing, requests, and messages are removed, while only hashed device and IP anti-fraud entries are kept until their 30-day expiry (account deletion does not reset the device signup limit).
           </p>
         </div>
       </div>

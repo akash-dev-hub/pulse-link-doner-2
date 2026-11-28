@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { BellOff, BellRing, Eye, EyeOff, Loader2, MessageSquare } from 'lucide-react';
+import { BellOff, BellRing, Eye, EyeOff, Loader2, MessageSquare, Trash2 } from 'lucide-react';
+import { DeleteAccountModal } from './DeleteAccountModal.tsx';
 import { LocationPickerMap } from './LocationPickerMap.tsx';
 import { LocationSelector, matchReverseGeocodeToLocation } from './LocationSelector.tsx';
 import { ThankYouCardSection } from './ThankYouCardSection.tsx';
@@ -35,6 +36,7 @@ interface DonorProfileViewProps {
   onUsernameUpdated: (nextUsername: string) => void;
   onRoleUpdated: (nextRole: UserRole) => void;
   onOpenHospitals?: () => void;
+  onAccountDeleted?: () => Promise<void> | void;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
@@ -59,6 +61,7 @@ export function DonorProfileView({
   onUsernameUpdated,
   onRoleUpdated,
   onOpenHospitals,
+  onAccountDeleted,
   onNotify,
 }: DonorProfileViewProps) {
   const [loading, setLoading] = useState(true);
@@ -66,6 +69,7 @@ export function DonorProfileView({
   const [roleSaving, setRoleSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const [username, setUsername] = useState(myUsername);
   const [fullName, setFullName] = useState(user.displayName || '');
@@ -660,6 +664,42 @@ export function DonorProfileView({
           </button>
         </div>
       </form>
+
+      <div className="bg-white border border-red-200 rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-red-900">Delete Account</h2>
+            <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+              Permanently deletes your profile, private contact details, donor listing, notifications,
+              request responses, active requests (notifying accepted donors), and sent chat messages
+              (showing as Deleted user to the other person). Only hashed device and IP anti-fraud
+              entries are kept until their 30-day expiry, and deleting your account does not reset
+              the device signup limit.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDeleteModalOpen(true)}
+            className="min-h-[44px] px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Trash2 className="w-4 h-4" />
+            Delete my account
+          </button>
+        </div>
+      </div>
+
+      <DeleteAccountModal
+        open={deleteModalOpen}
+        user={user}
+        myUsername={myUsername}
+        onClose={() => setDeleteModalOpen(false)}
+        onDeleted={async () => {
+          setDeleteModalOpen(false);
+          if (onAccountDeleted) {
+            await onAccountDeleted();
+          }
+        }}
+      />
     </div>
   );
 }

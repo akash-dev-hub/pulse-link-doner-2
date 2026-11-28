@@ -812,9 +812,13 @@ export function AdminView({ user, onNotify }: AdminViewProps) {
                 const daysLeft = reg.expiresAtMs
                   ? Math.max(0, Math.ceil((reg.expiresAtMs - Date.now()) / (24 * 60 * 60 * 1000)))
                   : 30;
-                const matchedUser = users.find((u) => u.uid === reg.registeredUid);
-                const displayName =
-                  matchedUser?.username || reg.registeredUsername
+                const isDeletedOwner = reg.registeredUid === 'deleted';
+                const matchedUser = isDeletedOwner
+                  ? undefined
+                  : users.find((u) => u.uid === reg.registeredUid);
+                const displayName = isDeletedOwner
+                  ? 'Deleted user (device lock active)'
+                  : matchedUser?.username || reg.registeredUsername
                     ? `@${matchedUser?.username || reg.registeredUsername}`
                     : reg.registeredEmail || reg.registeredUid;
                 const isBusy = resettingDeviceKey === reg.deviceHash;
@@ -832,8 +836,12 @@ export function AdminView({ user, onNotify }: AdminViewProps) {
                         </span>
                       </div>
                       <div className="font-mono-tabular text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
-                        <span>Device: {reg.deviceId}</span>
-                        <span>UID: {reg.registeredUid}</span>
+                        {reg.deviceId === 'deleted_redacted' ? (
+                          <span>Lock Hash: {reg.deviceHash.slice(0, 16)}...</span>
+                        ) : (
+                          <span>Device: {reg.deviceId}</span>
+                        )}
+                        <span>UID: {isDeletedOwner ? 'Deleted' : reg.registeredUid}</span>
                         <span>IP Hash: {reg.ipHash.slice(0, 16)}...</span>
                         <span>Expires in ~{daysLeft}d</span>
                       </div>
@@ -845,7 +853,7 @@ export function AdminView({ user, onNotify }: AdminViewProps) {
                       onClick={() =>
                         setPendingResetDevice({
                           deviceHash: reg.deviceHash,
-                          deviceId: reg.deviceId,
+                          deviceId: reg.deviceId === 'deleted_redacted' ? '' : reg.deviceId,
                           label: displayName,
                         })
                       }
@@ -1220,6 +1228,7 @@ export function AdminView({ user, onNotify }: AdminViewProps) {
                 const daysLeft = log.expiresAtMs
                   ? Math.max(0, Math.ceil((log.expiresAtMs - Date.now()) / (24 * 60 * 60 * 1000)))
                   : 30;
+                const isDeletedLog = log.uid === 'deleted';
                 return (
                   <div key={log.id} className="p-4 space-y-1.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1234,7 +1243,11 @@ export function AdminView({ user, onNotify }: AdminViewProps) {
                           {log.eventType}
                         </span>
                         <span className="font-semibold text-slate-900">
-                          {log.username ? `@${log.username}` : log.email || log.uid}
+                          {isDeletedLog
+                            ? 'Deleted user'
+                            : log.username
+                              ? `@${log.username}`
+                              : log.email || log.uid}
                         </span>
                         {log.deviceFlagged && (
                           <span className="px-1.5 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 rounded font-medium">
@@ -1254,13 +1267,15 @@ export function AdminView({ user, onNotify }: AdminViewProps) {
 
                     <div className="font-mono-tabular text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                        <span>UID: {log.uid}</span>
-                        <span>Device: {log.deviceId}</span>
+                        <span>UID: {isDeletedLog ? 'Deleted' : log.uid}</span>
+                        <span>
+                          Device: {log.deviceId === 'deleted_redacted' ? 'Redacted' : log.deviceId}
+                        </span>
                         <span>IP Hash: {log.ipHash.slice(0, 16)}...</span>
                         <span>Consent: {log.consentAccepted ? 'Yes' : 'Existing/N/A'}</span>
                         <span>Deletes in ~{daysLeft}d</span>
                       </div>
-                      {log.deviceId && (
+                      {log.deviceId && log.deviceId !== 'deleted_redacted' && (
                         <button
                           type="button"
                           disabled={resettingDeviceKey === log.deviceId}

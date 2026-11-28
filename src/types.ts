@@ -153,6 +153,8 @@ export interface EmergencyRequest {
   hospitalVerifiedAtMs: number | null;
   donorsNotifiedAtMs: number | null;
   notifiedDonorCount: number;
+  acceptedResponseCount?: number;
+  verifiedResponseCount?: number;
   createdAtMs: number;
   updatedAtMs: number;
   fulfilledAtMs: number | null;
@@ -212,6 +214,8 @@ export interface AppNotification {
   hospitalLng: number | null;
   sameLocality: boolean;
   read: boolean;
+  kind?: 'emergency_alert' | 'request_cancelled';
+  message?: string;
   createdAtMs: number;
 }
 
@@ -222,6 +226,8 @@ export interface ChatThread {
   p2Uid: string;
   p1Username: string;
   p2Username: string;
+  p1Deleted?: boolean;
+  p2Deleted?: boolean;
   p1Unread: number;
   p2Unread: number;
   blockedByP1: boolean;

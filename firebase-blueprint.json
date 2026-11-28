@@ -373,6 +373,12 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 128
+        },
+        "acceptedResponseCount": {
+          "type": "integer"
+        },
+        "verifiedResponseCount": {
+          "type": "integer"
         }
       },
       "required": [
@@ -480,6 +486,15 @@
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["emergency_alert", "request_cancelled"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
         }
       },
       "required": [
@@ -566,6 +581,12 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "p1Deleted": {
+          "type": "boolean"
+        },
+        "p2Deleted": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1344,7 +1365,7 @@
     },
     "DeviceRegistration": {
       "title": "DeviceRegistration",
-      "description": "One-account-per-device lock created during server-gated signup and readable/deletable only by admins (30-day retention).",
+      "description": "One-account-per-device lock created during server-gated signup (30-day retention). User PII is scrubbed on account deletion while hashed device and IP entries stay until 30-day expiry or admin reset.",
       "type": "object",
       "properties": {
         "deviceHash": { "type": "string", "minLength": 16, "maxLength": 64 },

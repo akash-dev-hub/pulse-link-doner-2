@@ -49,7 +49,7 @@ export function normalizeUsernameInput(raw: string): string {
 }
 
 export function isValidUsername(username: string): boolean {
-  return USERNAME_REGEX.test(username);
+  return USERNAME_REGEX.test(username) && username !== 'deleted_user';
 }
 
 export function sanitizeUsernameCandidate(raw: string, fallbackSuffix = ''): string {
@@ -398,6 +398,14 @@ export function normalizeEmergencyRequest(raw: Record<string, unknown>, id: stri
       typeof raw.notifiedDonorCount === 'number' && raw.notifiedDonorCount >= 0
         ? Math.floor(raw.notifiedDonorCount)
         : 0,
+    acceptedResponseCount:
+      typeof raw.acceptedResponseCount === 'number' && raw.acceptedResponseCount >= 0
+        ? Math.floor(raw.acceptedResponseCount)
+        : 0,
+    verifiedResponseCount:
+      typeof raw.verifiedResponseCount === 'number' && raw.verifiedResponseCount >= 0
+        ? Math.floor(raw.verifiedResponseCount)
+        : 0,
     createdAtMs: coerceTimestampMs(raw.createdAt),
     updatedAtMs: coerceTimestampMs(raw.updatedAt),
     fulfilledAtMs: raw.fulfilledAt ? coerceTimestampMs(raw.fulfilledAt) : null,
@@ -480,6 +488,8 @@ export function normalizeNotification(raw: Record<string, unknown>, id: string):
     hospitalLng: coerceOptionalNumber(raw.hospitalLng),
     sameLocality: Boolean(raw.sameLocality),
     read: Boolean(raw.read),
+    kind: raw.kind === 'request_cancelled' ? 'request_cancelled' : 'emergency_alert',
+    message: typeof raw.message === 'string' ? raw.message : '',
     createdAtMs: coerceTimestampMs(raw.createdAt),
   };
 }
@@ -494,6 +504,8 @@ export function normalizeChatThread(raw: Record<string, unknown>, id: string): C
     p2Uid,
     p1Username: typeof raw.p1Username === 'string' ? raw.p1Username : 'user',
     p2Username: typeof raw.p2Username === 'string' ? raw.p2Username : 'user',
+    p1Deleted: Boolean(raw.p1Deleted) || raw.p1Username === 'deleted_user',
+    p2Deleted: Boolean(raw.p2Deleted) || raw.p2Username === 'deleted_user',
     p1Unread: typeof raw.p1Unread === 'number' && raw.p1Unread >= 0 ? Math.floor(raw.p1Unread) : 0,
     p2Unread: typeof raw.p2Unread === 'number' && raw.p2Unread >= 0 ? Math.floor(raw.p2Unread) : 0,
     blockedByP1: Boolean(raw.blockedByP1),

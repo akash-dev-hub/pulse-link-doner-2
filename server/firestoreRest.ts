@@ -241,6 +241,7 @@ export async function queryFirestoreCollection(
     value: unknown;
   },
   limit = 250,
+  parentPath?: string,
 ): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
   const structuredQuery: Record<string, unknown> = {
     from: [{ collectionId }],
@@ -256,7 +257,18 @@ export async function queryFirestoreCollection(
     };
   }
 
-  const res = await fetch(`${baseUrl(cfg)}:runQuery`, {
+  const normalizedParent = parentPath
+    ? parentPath
+        .split('/')
+        .filter(Boolean)
+        .map((seg) => encodeURIComponent(seg))
+        .join('/')
+    : '';
+  const queryUrl = normalizedParent
+    ? `${baseUrl(cfg)}/${normalizedParent}:runQuery`
+    : `${baseUrl(cfg)}:runQuery`;
+
+  const res = await fetch(queryUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${idToken}`,

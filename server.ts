@@ -134,6 +134,7 @@ interface AuthenticatedUser {
   email: string;
   name: string;
   emailVerified: boolean;
+  authTimeSec: number;
 }
 
 interface FirebaseAuthLookupUser {
@@ -441,6 +442,10 @@ async function authenticateBearer(
       email: typeof decoded.email === 'string' ? decoded.email : '',
       name: typeof decoded.name === 'string' ? decoded.name : '',
       emailVerified: Boolean(decoded.email_verified),
+      authTimeSec:
+        typeof decoded.auth_time === 'number'
+          ? decoded.auth_time
+          : Number(decoded.auth_time || 0),
     };
     req.idToken = token;
     return true;
@@ -843,7 +848,7 @@ async function syncChatUsernamesBestEffort(
     );
     const ops: CommitWriteOp[] = [];
     for (const chat of chats) {
-      if (chat.data.p1Uid === uid && chat.data.p1Username !== newUsername) {
+      if (chat.data.p1Uid === uid && !chat.data.p1Deleted && chat.data.p1Username !== newUsername) {
         ops.push({
           collection: 'chats',
           docId: chat.id,
@@ -852,7 +857,7 @@ async function syncChatUsernamesBestEffort(
           updateMaskFields: ['p1Username'],
           serverTimestampFields: ['updatedAt'],
         });
-      } else if (chat.data.p2Uid === uid && chat.data.p2Username !== newUsername) {
+      } else if (chat.data.p2Uid === uid && !chat.data.p2Deleted && chat.data.p2Username !== newUsername) {
         ops.push({
           collection: 'chats',
           docId: chat.id,
@@ -2441,6 +2446,8 @@ async function startServer() {
             hospitalVerifiedAt: null,
             donorsNotifiedAt: null,
             notifiedDonorCount: 0,
+            acceptedResponseCount: 0,
+            verifiedResponseCount: 0,
             fulfilledAt: null,
             cancelledAt: null,
             cancelledBy: '',
@@ -2922,16 +2929,49 @@ async function startServer() {
         });
       }
 
+      const prevRespStatus =
+        existingRespDoc.exists && existingRespDoc.data
+          ? normalizeRequestResponse(existingRespDoc.data, responseId).status
+          : null;
+      const curAccepted =
+        typeof reqDoc.data.acceptedResponseCount === 'number'
+          ? Math.max(0, Math.floor(reqDoc.data.acceptedResponseCount))
+          : 0;
+      const curVerified =
+        typeof reqDoc.data.verifiedResponseCount === 'number'
+          ? Math.max(0, Math.floor(reqDoc.data.verifiedResponseCount))
+          : 0;
+      const deltaAccepted =
+        (targetStatus === 'donor_accepted' ? 1 : 0) - (prevRespStatus === 'donor_accepted' ? 1 : 0);
+      const nextAccepted = Math.max(0, curAccepted + deltaAccepted);
+
+      let nextReqStatus = normalizedReq.status;
       if (
-        decision === 'accept' &&
+        nextAccepted > 0 &&
         (normalizedReq.status === 'hospital_verified' || normalizedReq.status === 'donors_notified')
+      ) {
+        nextReqStatus = 'donor_accepted';
+      } else if (
+        nextAccepted === 0 &&
+        normalizedReq.status === 'donor_accepted' &&
+        curVerified === 0
+      ) {
+        nextReqStatus = normalizedReq.donorsNotifiedAtMs ? 'donors_notified' : 'hospital_verified';
+      }
+
+      if (
+        nextReqStatus !== normalizedReq.status ||
+        nextAccepted !== reqDoc.data.acceptedResponseCount
       ) {
         ops.push({
           collection: 'emergency_requests',
           docId: requestId,
-          fields: { status: 'donor_accepted' },
+          fields: {
+            status: nextReqStatus,
+            acceptedResponseCount: nextAccepted,
+          },
           isCreate: false,
-          updateMaskFields: ['status'],
+          updateMaskFields: ['status', 'acceptedResponseCount'],
           serverTimestampFields: ['updatedAt'],
         });
       }
@@ -3064,16 +3104,29 @@ async function startServer() {
           },
         ];
 
-        if (normalizedReq.status !== 'contacts_shared') {
-          ops.push({
-            collection: 'emergency_requests',
-            docId: requestId,
-            fields: { status: 'contacts_shared' },
-            isCreate: false,
-            updateMaskFields: ['status'],
-            serverTimestampFields: ['updatedAt'],
-          });
-        }
+        const curAccepted =
+          typeof reqDoc.data.acceptedResponseCount === 'number'
+            ? Math.max(0, Math.floor(reqDoc.data.acceptedResponseCount))
+            : 1;
+        const curVerified =
+          typeof reqDoc.data.verifiedResponseCount === 'number'
+            ? Math.max(0, Math.floor(reqDoc.data.verifiedResponseCount))
+            : 0;
+        const nextAccepted = Math.max(0, curAccepted - 1);
+        const nextVerified = curVerified + 1;
+
+        ops.push({
+          collection: 'emergency_requests',
+          docId: requestId,
+          fields: {
+            status: 'contacts_shared',
+            acceptedResponseCount: nextAccepted,
+            verifiedResponseCount: nextVerified,
+          },
+          isCreate: false,
+          updateMaskFields: ['status', 'acceptedResponseCount', 'verifiedResponseCount'],
+          serverTimestampFields: ['updatedAt'],
+        });
 
         await commitFirestoreWrites(firebaseConfig, idToken, ops);
 
@@ -3170,6 +3223,24 @@ async function startServer() {
           300,
         );
 
+        const curAccepted =
+          typeof reqDoc.data.acceptedResponseCount === 'number'
+            ? Math.max(0, Math.floor(reqDoc.data.acceptedResponseCount))
+            : 0;
+        const curVerified =
+          typeof reqDoc.data.verifiedResponseCount === 'number'
+            ? Math.max(0, Math.floor(reqDoc.data.verifiedResponseCount))
+            : 1;
+        const nextVerified = Math.max(0, curVerified - 1);
+        const nextOpenStatus =
+          nextVerified > 0
+            ? 'contacts_shared'
+            : curAccepted > 0
+              ? 'donor_accepted'
+              : normalizedReq.donorsNotifiedAtMs
+                ? 'donors_notified'
+                : 'hospital_verified';
+
         const ops: CommitWriteOp[] = [
           {
             collection: 'request_responses',
@@ -3207,9 +3278,10 @@ async function startServer() {
                 fields: {
                   unitsCompleted: nextUnitsCompleted,
                   status: 'donation_completed',
+                  verifiedResponseCount: nextVerified,
                 },
                 isCreate: false,
-                updateMaskFields: ['unitsCompleted', 'status'],
+                updateMaskFields: ['unitsCompleted', 'status', 'verifiedResponseCount'],
                 serverTimestampFields: ['fulfilledAt', 'updatedAt'],
               }
             : {
@@ -3217,9 +3289,11 @@ async function startServer() {
                 docId: requestId,
                 fields: {
                   unitsCompleted: nextUnitsCompleted,
+                  status: nextOpenStatus,
+                  verifiedResponseCount: nextVerified,
                 },
                 isCreate: false,
-                updateMaskFields: ['unitsCompleted'],
+                updateMaskFields: ['unitsCompleted', 'status', 'verifiedResponseCount'],
                 serverTimestampFields: ['updatedAt'],
               },
         ];
@@ -3986,8 +4060,12 @@ async function startServer() {
 
       const effectiveDeviceId =
         rawDeviceId ||
-        (existingReg.data && typeof existingReg.data.deviceId === 'string' ? existingReg.data.deviceId : '');
-      if (effectiveDeviceId) {
+        (existingReg.data &&
+        typeof existingReg.data.deviceId === 'string' &&
+        existingReg.data.deviceId !== 'deleted_redacted'
+          ? existingReg.data.deviceId
+          : '');
+      if (effectiveDeviceId && effectiveDeviceId !== 'deleted_redacted') {
         const legacyWindowHash = computeKeyedHash('device', effectiveDeviceId).slice(0, 48);
         const legacyWinDoc = await getFirestoreDoc(
           firebaseConfig,
@@ -4383,6 +4461,618 @@ async function startServer() {
     } catch (err) {
       console.error('Failed to review report:', err);
       res.status(500).json({ error: 'Could not update report status right now.' });
+    }
+  });
+
+  async function commitOpsInChunks(
+    idToken: string,
+    ops: CommitWriteOp[],
+    chunkSize = 150,
+  ): Promise<void> {
+    for (let i = 0; i < ops.length; i += chunkSize) {
+      await commitFirestoreWrites(firebaseConfig, idToken, ops.slice(i, i + chunkSize));
+    }
+  }
+
+  // Self-service Account Deletion (strictly only the logged-in verified user, requires typing DELETE & recent re-auth)
+  app.post('/api/account/delete', requireSignedIn, async (req: AuthenticatedRequest, res) => {
+    const uid = req.authUser!.uid;
+    const idToken = req.idToken!;
+    const body = (req.body || {}) as Record<string, unknown>;
+
+    if (!req.authUser!.emailVerified) {
+      res.status(403).json({
+        error: 'Please verify your email address before deleting your account.',
+      });
+      return;
+    }
+
+    const confirmText = typeof body.confirmText === 'string' ? body.confirmText.trim() : '';
+    if (confirmText !== 'DELETE') {
+      res.status(400).json({ error: 'Type DELETE in all caps to confirm account deletion.' });
+      return;
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const authTimeSec = req.authUser!.authTimeSec || 0;
+    if (!authTimeSec || nowSec - authTimeSec > 300) {
+      res.status(401).json({
+        code: 'REAUTH_REQUIRED',
+        error: 'For your security, please re-authenticate before deleting your account.',
+      });
+      return;
+    }
+
+    const deviceIdInput = cleanStr(body.deviceId, 64);
+    const usernameHint = normalizeUsernameInput(String(body.usernameHint || ''));
+
+    try {
+      // 1. Read core account documents first (safe & idempotent on retry)
+      const [
+        userPubDoc,
+        donorPubDoc,
+        donorPrivDoc,
+        roleDoc,
+        hospitalDoc,
+        rateLimitDoc,
+        modDoc,
+        accountSignupDoc,
+      ] = await Promise.all([
+        getFirestoreDoc(firebaseConfig, idToken, 'users_public', uid),
+        getFirestoreDoc(firebaseConfig, idToken, 'donors_public', uid),
+        getFirestoreDoc(firebaseConfig, idToken, 'donors_private', uid),
+        getFirestoreDoc(firebaseConfig, idToken, 'user_roles', uid),
+        getFirestoreDoc(firebaseConfig, idToken, 'hospitals', uid),
+        getFirestoreDoc(firebaseConfig, idToken, 'user_rate_limits', uid),
+        getFirestoreDoc(firebaseConfig, idToken, 'account_moderation', uid),
+        getFirestoreDoc(firebaseConfig, idToken, 'account_signups', uid),
+      ]);
+
+      const hadDonorListing = donorPubDoc.exists;
+
+      const candidateUsernames = Array.from(
+        new Set(
+          [
+            userPubDoc.data?.username,
+            donorPubDoc.data?.username,
+            roleDoc.data?.username,
+            hospitalDoc.data?.ownerUsername,
+            usernameHint,
+          ]
+            .map((v) => normalizeUsernameInput(String(v || '')))
+            .filter((u) => isValidUsername(u)),
+        ),
+      );
+
+      const candidateDeviceHashes = new Set<string>();
+      if (
+        accountSignupDoc.exists &&
+        typeof accountSignupDoc.data?.deviceHash === 'string' &&
+        /^[a-f0-9]{16,64}$/.test(accountSignupDoc.data.deviceHash)
+      ) {
+        candidateDeviceHashes.add(accountSignupDoc.data.deviceHash);
+      }
+      if (
+        accountSignupDoc.exists &&
+        typeof accountSignupDoc.data?.deviceId === 'string' &&
+        /^[a-zA-Z0-9_\-]{12,64}$/.test(accountSignupDoc.data.deviceId)
+      ) {
+        candidateDeviceHashes.add(computeDeviceLockHash(accountSignupDoc.data.deviceId));
+      }
+      if (/^[a-zA-Z0-9_\-]{12,64}$/.test(deviceIdInput)) {
+        candidateDeviceHashes.add(computeDeviceLockHash(deviceIdInput));
+      }
+
+      // 2. Cancel active requests created by uid, notify accepted donors, & delete private/shared request contacts
+      const [createdReqDocs, requesterRespDocs, requesterSharedDocs] = await Promise.all([
+        queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'emergency_requests',
+          { fieldPath: 'createdBy', op: 'EQUAL', value: uid },
+          500,
+        ),
+        queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'request_responses',
+          { fieldPath: 'requesterUid', op: 'EQUAL', value: uid },
+          500,
+        ),
+        queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'request_shared_contacts',
+          { fieldPath: 'requesterUid', op: 'EQUAL', value: uid },
+          500,
+        ),
+      ]);
+
+      const createdReqMap = new Map(createdReqDocs.map((d) => [d.id, d.data]));
+
+      // Cancel active donor responses & send cancellation notifications BEFORE/WITHOUT needing open status check so retries finish any missed notifications
+      const responseNotificationPairs: CommitWriteOp[][] = [];
+      for (const r of requesterRespDocs) {
+        const respStatus = String(r.data.status || '');
+        if (
+          respStatus !== 'donor_accepted' &&
+          respStatus !== 'donor_verified' &&
+          respStatus !== 'contacts_shared'
+        ) {
+          continue;
+        }
+        const reqId = String(r.data.requestId || '');
+        const donorUid = String(r.data.donorUid || '');
+        const reqRaw = createdReqMap.get(reqId);
+        if (!reqId || !donorUid || donorUid === uid || !reqRaw) continue;
+
+        const normReq = normalizeEmergencyRequest(reqRaw, reqId);
+        const safeHospitalName = normReq.hospitalName.length >= 2 ? normReq.hospitalName : 'Hospital';
+        const safeCity = normReq.city || 'Unspecified City';
+        const safeCountry = normReq.countryName || 'India';
+        const cancelMsg = `${normReq.bloodGroup} blood request at ${safeHospitalName} was cancelled because the requester deleted their account.`.slice(
+          0,
+          300,
+        );
+
+        responseNotificationPairs.push([
+          {
+            collection: 'request_responses',
+            docId: r.id,
+            fields: { status: 'cancelled' },
+            isCreate: false,
+            updateMaskFields: ['status'],
+            serverTimestampFields: ['updatedAt'],
+          },
+          {
+            collection: 'notifications',
+            docId: generateFirestoreId('ntf'),
+            fields: {
+              recipientId: donorUid,
+              senderId: uid,
+              requestId: reqId,
+              bloodGroup: normReq.bloodGroup,
+              units: normReq.units,
+              urgency: getEffectiveUrgency(normReq),
+              hospitalName: safeHospitalName,
+              city: safeCity,
+              locality: normReq.locality || '',
+              stateName: normReq.stateName || '',
+              countryName: safeCountry,
+              hospitalLat: normReq.hospitalLat,
+              hospitalLng: normReq.hospitalLng,
+              sameLocality: false,
+              read: false,
+              kind: 'request_cancelled',
+              message: cancelMsg,
+            },
+            isCreate: true,
+            serverTimestampFields: ['createdAt'],
+          },
+        ]);
+      }
+
+      for (let i = 0; i < responseNotificationPairs.length; i += 60) {
+        const batchOps = responseNotificationPairs.slice(i, i + 60).flat();
+        await commitFirestoreWrites(firebaseConfig, idToken, batchOps);
+      }
+
+      // Now cancel open created requests & delete requester's private/shared contact docs
+      let cancelledActiveCount = 0;
+      const requestCleanupOps: CommitWriteOp[] = [];
+
+      const privContactChecks = await Promise.all(
+        createdReqDocs.map(async (reqDoc) => {
+          const privDoc = await getFirestoreDoc(
+            firebaseConfig,
+            idToken,
+            'request_private_contacts',
+            reqDoc.id,
+          );
+          return { reqId: reqDoc.id, privExists: privDoc.exists };
+        }),
+      );
+      for (const chk of privContactChecks) {
+        if (chk.privExists) {
+          requestCleanupOps.push({
+            opType: 'delete',
+            collection: 'request_private_contacts',
+            docId: chk.reqId,
+          });
+        }
+      }
+
+      for (const s of requesterSharedDocs) {
+        requestCleanupOps.push({
+          opType: 'delete',
+          collection: 'request_shared_contacts',
+          docId: s.id,
+        });
+      }
+
+      for (const reqDoc of createdReqDocs) {
+        const normReq = normalizeEmergencyRequest(reqDoc.data, reqDoc.id);
+        if (!isOpenRequestStatus(normReq.status)) continue;
+
+        cancelledActiveCount += 1;
+        if ('hospitalId' in reqDoc.data) {
+          requestCleanupOps.push({
+            collection: 'emergency_requests',
+            docId: reqDoc.id,
+            fields: {
+              status: 'cancelled',
+              cancelledBy: uid,
+            },
+            isCreate: false,
+            updateMaskFields: ['status', 'cancelledBy'],
+            serverTimestampFields: ['cancelledAt', 'updatedAt'],
+          });
+        } else if (normReq.status === 'active') {
+          requestCleanupOps.push({
+            collection: 'emergency_requests',
+            docId: reqDoc.id,
+            fields: {
+              status: 'cancelled',
+            },
+            isCreate: false,
+            updateMaskFields: ['status'],
+            serverTimestampFields: ['updatedAt'],
+          });
+        }
+      }
+      await commitOpsInChunks(idToken, requestCleanupOps);
+
+      // 3. Recalculate open requests where uid had accepted & delete uid's responses + donor contacts
+      const [donorRespDocs, donorSharedDocs] = await Promise.all([
+        queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'request_responses',
+          { fieldPath: 'donorUid', op: 'EQUAL', value: uid },
+          500,
+        ),
+        queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'request_shared_contacts',
+          { fieldPath: 'donorUid', op: 'EQUAL', value: uid },
+          500,
+        ),
+      ]);
+
+      const deletedSharedIds = new Set(requesterSharedDocs.map((s) => s.id));
+      for (const r of donorRespDocs) {
+        const respStatus = String(r.data.status || '');
+        const reqId = String(r.data.requestId || '');
+        const [donorContactDoc, sharedContactDoc, parentReqDoc] = await Promise.all([
+          getFirestoreDoc(firebaseConfig, idToken, 'request_donor_contacts', r.id),
+          deletedSharedIds.has(r.id)
+            ? Promise.resolve({ exists: false, data: null })
+            : getFirestoreDoc(firebaseConfig, idToken, 'request_shared_contacts', r.id),
+          reqId
+            ? getFirestoreDoc(firebaseConfig, idToken, 'emergency_requests', reqId)
+            : Promise.resolve({ exists: false, data: null }),
+        ]);
+
+        const ops: CommitWriteOp[] = [
+          { opType: 'delete', collection: 'request_responses', docId: r.id },
+        ];
+        if (donorContactDoc.exists) {
+          ops.push({ opType: 'delete', collection: 'request_donor_contacts', docId: r.id });
+        }
+        if (sharedContactDoc.exists) {
+          ops.push({ opType: 'delete', collection: 'request_shared_contacts', docId: r.id });
+          deletedSharedIds.add(r.id);
+        }
+
+        const isActiveAcceptance =
+          respStatus === 'donor_accepted' ||
+          respStatus === 'donor_verified' ||
+          respStatus === 'contacts_shared';
+
+        if (
+          isActiveAcceptance &&
+          parentReqDoc.exists &&
+          parentReqDoc.data &&
+          'hospitalId' in parentReqDoc.data &&
+          (parentReqDoc.data.status === 'hospital_verified' ||
+            parentReqDoc.data.status === 'donors_notified' ||
+            parentReqDoc.data.status === 'donor_accepted' ||
+            parentReqDoc.data.status === 'donor_verified' ||
+            parentReqDoc.data.status === 'contacts_shared')
+        ) {
+          const curAccepted =
+            typeof parentReqDoc.data.acceptedResponseCount === 'number'
+              ? Math.max(0, Math.floor(parentReqDoc.data.acceptedResponseCount))
+              : 0;
+          const curVerified =
+            typeof parentReqDoc.data.verifiedResponseCount === 'number'
+              ? Math.max(0, Math.floor(parentReqDoc.data.verifiedResponseCount))
+              : 0;
+
+          const nextAccepted =
+            respStatus === 'donor_accepted' ? Math.max(0, curAccepted - 1) : curAccepted;
+          const nextVerified =
+            respStatus === 'donor_verified' || respStatus === 'contacts_shared'
+              ? Math.max(0, curVerified - 1)
+              : curVerified;
+
+          const nextStatus =
+            nextVerified > 0
+              ? 'contacts_shared'
+              : nextAccepted > 0
+                ? 'donor_accepted'
+                : parentReqDoc.data.donorsNotifiedAt
+                  ? 'donors_notified'
+                  : 'hospital_verified';
+
+          ops.push({
+            collection: 'emergency_requests',
+            docId: reqId,
+            fields: {
+              status: nextStatus,
+              acceptedResponseCount: nextAccepted,
+              verifiedResponseCount: nextVerified,
+            },
+            isCreate: false,
+            updateMaskFields: ['status', 'acceptedResponseCount', 'verifiedResponseCount'],
+            serverTimestampFields: ['updatedAt'],
+          });
+        }
+
+        await commitFirestoreWrites(firebaseConfig, idToken, ops);
+      }
+
+      const leftoverDonorSharedOps: CommitWriteOp[] = donorSharedDocs
+        .filter((s) => !deletedSharedIds.has(s.id))
+        .map((s) => ({
+          opType: 'delete',
+          collection: 'request_shared_contacts',
+          docId: s.id,
+        }));
+      await commitOpsInChunks(idToken, leftoverDonorSharedOps);
+
+      // 4. Delete user's chat messages and mark participant as Deleted user in chat threads
+      const chatDocs = await queryFirestoreCollection(
+        firebaseConfig,
+        idToken,
+        'chats',
+        { fieldPath: 'participantIds', op: 'ARRAY_CONTAINS', value: uid },
+        500,
+      );
+
+      for (const chat of chatDocs) {
+        const msgs = await queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'messages',
+          { fieldPath: 'participantIds', op: 'ARRAY_CONTAINS', value: uid },
+          1000,
+          `chats/${chat.id}`,
+        );
+
+        const myMsgs = msgs.filter((m) => m.data.senderId === uid);
+        if (myMsgs.length > 0) {
+          const msgDeleteOps: CommitWriteOp[] = myMsgs.map((m) => ({
+            opType: 'delete',
+            collection: `chats/${chat.id}/messages`,
+            docId: m.id,
+          }));
+          await commitOpsInChunks(idToken, msgDeleteOps);
+        }
+
+        const otherMsgs = msgs
+          .filter((m) => m.data.senderId !== uid)
+          .sort((a, b) => {
+            const ta = Date.parse(String(a.data.createdAt || '')) || 0;
+            const tb = Date.parse(String(b.data.createdAt || '')) || 0;
+            return tb - ta;
+          });
+        const latestOther = otherMsgs[0] || null;
+
+        const isP1 = chat.data.p1Uid === uid;
+        const alreadyMarked = isP1
+          ? Boolean(chat.data.p1Deleted) && chat.data.p1Username === 'deleted_user'
+          : Boolean(chat.data.p2Deleted) && chat.data.p2Username === 'deleted_user';
+        const lastStillMine = chat.data.lastMessageSenderId === uid;
+
+        if (!alreadyMarked || lastStillMine) {
+          const latestCreatedIso =
+            latestOther && typeof latestOther.data.createdAt === 'string' && latestOther.data.createdAt
+              ? latestOther.data.createdAt
+              : null;
+          const nextLastText = latestOther
+            ? cleanStr(latestOther.data.text, 1000)
+            : '';
+          const nextLastSenderId = latestOther
+            ? cleanStr(latestOther.data.senderId, 128)
+            : '';
+          const nextLastAt = latestCreatedIso ? new FirestoreTimestamp(latestCreatedIso) : null;
+
+          const chatFields: Record<string, unknown> = isP1
+            ? {
+                p1Deleted: true,
+                p1Username: 'deleted_user',
+                p1Unread: 0,
+                lastMessageText: nextLastText,
+                lastMessageSenderId: nextLastSenderId,
+                lastMessageAt: nextLastAt,
+              }
+            : {
+                p2Deleted: true,
+                p2Username: 'deleted_user',
+                p2Unread: 0,
+                lastMessageText: nextLastText,
+                lastMessageSenderId: nextLastSenderId,
+                lastMessageAt: nextLastAt,
+              };
+
+          await commitFirestoreWrites(firebaseConfig, idToken, [
+            {
+              collection: 'chats',
+              docId: chat.id,
+              fields: chatFields,
+              isCreate: false,
+              updateMaskFields: Object.keys(chatFields),
+              serverTimestampFields: ['updatedAt'],
+            },
+          ]);
+        }
+      }
+
+      // 5. Delete Thank You cards & notifications addressed to uid
+      while (true) {
+        const batchCards = await queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'thank_you_cards',
+          { fieldPath: 'donorUid', op: 'EQUAL', value: uid },
+          150,
+        );
+        if (batchCards.length === 0) break;
+        await commitFirestoreWrites(
+          firebaseConfig,
+          idToken,
+          batchCards.map((c) => ({ opType: 'delete', collection: 'thank_you_cards', docId: c.id })),
+        );
+        if (batchCards.length < 150) break;
+      }
+
+      while (true) {
+        const batchNotifs = await queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'notifications',
+          { fieldPath: 'recipientId', op: 'EQUAL', value: uid },
+          150,
+        );
+        if (batchNotifs.length === 0) break;
+        await commitFirestoreWrites(
+          firebaseConfig,
+          idToken,
+          batchNotifs.map((n) => ({ opType: 'delete', collection: 'notifications', docId: n.id })),
+        );
+        if (batchNotifs.length < 150) break;
+      }
+
+      // 6. Anti-fraud: scrub PII from auth_logs & device_registrations while KEEPING hashed device/IP locks until 30-day expiry
+      while (true) {
+        const batchLogs = await queryFirestoreCollection(
+          firebaseConfig,
+          idToken,
+          'auth_logs',
+          { fieldPath: 'uid', op: 'EQUAL', value: uid },
+          150,
+        );
+        if (batchLogs.length === 0) break;
+        await commitFirestoreWrites(
+          firebaseConfig,
+          idToken,
+          batchLogs.map((l) => ({
+            collection: 'auth_logs',
+            docId: l.id,
+            fields: {
+              uid: 'deleted',
+              username: '',
+              email: '',
+              deviceId: 'deleted_redacted',
+            },
+            isCreate: false,
+            updateMaskFields: ['uid', 'username', 'email', 'deviceId'],
+            serverTimestampFields: [],
+          })),
+        );
+        if (batchLogs.length < 150) break;
+      }
+
+      for (const devHash of candidateDeviceHashes) {
+        inMemoryRegisteredDevices.set(devHash, 'deleted');
+        try {
+          await commitFirestoreWrites(firebaseConfig, idToken, [
+            {
+              collection: 'device_registrations',
+              docId: devHash,
+              fields: {
+                registeredUid: 'deleted',
+                registeredUsername: '',
+                registeredEmail: '',
+                deviceId: 'deleted_redacted',
+              },
+              isCreate: false,
+              updateMaskFields: [
+                'registeredUid',
+                'registeredUsername',
+                'registeredEmail',
+                'deviceId',
+              ],
+              serverTimestampFields: [],
+            },
+          ]);
+        } catch {
+          // Ignore 404 (no device lock) or 403/412 (already scrubbed on prior retry or owned by different user)
+        }
+      }
+
+      // 7. Delete core profile, private details, donor listing, roles, hospital, rate limits, moderation & signup marker
+      const coreDeletes: CommitWriteOp[] = [];
+      for (const uname of candidateUsernames) {
+        const claim = await getFirestoreDoc(firebaseConfig, idToken, 'usernames', uname);
+        if (claim.exists && claim.data?.uid === uid) {
+          coreDeletes.push({ opType: 'delete', collection: 'usernames', docId: uname });
+        }
+      }
+      if (userPubDoc.exists) {
+        coreDeletes.push({ opType: 'delete', collection: 'users_public', docId: uid });
+      }
+      if (donorPubDoc.exists) {
+        coreDeletes.push({ opType: 'delete', collection: 'donors_public', docId: uid });
+      }
+      if (donorPrivDoc.exists) {
+        coreDeletes.push({ opType: 'delete', collection: 'donors_private', docId: uid });
+      }
+      if (roleDoc.exists) {
+        coreDeletes.push({ opType: 'delete', collection: 'user_roles', docId: uid });
+      }
+      if (hospitalDoc.exists) {
+        coreDeletes.push({ opType: 'delete', collection: 'hospitals', docId: uid });
+      }
+      if (rateLimitDoc.exists) {
+        coreDeletes.push({ opType: 'delete', collection: 'user_rate_limits', docId: uid });
+      }
+      if (modDoc.exists) {
+        coreDeletes.push({ opType: 'delete', collection: 'account_moderation', docId: uid });
+      }
+      if (accountSignupDoc.exists) {
+        coreDeletes.push({ opType: 'delete', collection: 'account_signups', docId: uid });
+      }
+      await commitOpsInChunks(idToken, coreDeletes);
+
+      if (hadDonorListing || cancelledActiveCount > 0) {
+        await updatePublicStatsDelta(idToken, {
+          donorsDelta: hadDonorListing ? -1 : 0,
+          activeDelta: -cancelledActiveCount,
+          fulfilledDelta: 0,
+        });
+      }
+
+      // 8. Delete Firebase Authentication account last so any prior failure stays safely retryable
+      inMemoryVerifiedSignupUids.delete(uid);
+      const authDeleted = await deleteFirebaseAuthAccount(idToken);
+      if (!authDeleted) {
+        res.status(500).json({
+          error:
+            'Your data was cleaned up, but your sign-in login could not be removed yet. Please tap Retry deletion.',
+        });
+        return;
+      }
+
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Account deletion failed:', err);
+      res.status(500).json({
+        error:
+          'Account deletion did not finish cleanly. Nothing was lost permanently in an inconsistent state—please retry deletion.',
+      });
     }
   });
 

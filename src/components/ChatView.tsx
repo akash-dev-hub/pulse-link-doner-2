@@ -153,11 +153,25 @@ export function ChatView({
   const getChatMeta = (chat: ChatThread) => {
     const isP1 = chat.p1Uid === user.uid;
     const otherUid = isP1 ? chat.p2Uid : chat.p1Uid;
-    const otherUsername = isP1 ? chat.p2Username : chat.p1Username;
+    const otherDeleted = isP1
+      ? Boolean(chat.p2Deleted || chat.p2Username === 'deleted_user')
+      : Boolean(chat.p1Deleted || chat.p1Username === 'deleted_user');
+    const rawOtherUsername = isP1 ? chat.p2Username : chat.p1Username;
+    const otherUsername = otherDeleted ? 'Deleted user' : rawOtherUsername;
+    const otherDisplayHandle = otherDeleted ? 'Deleted user' : `@${rawOtherUsername}`;
     const myUnread = isP1 ? chat.p1Unread : chat.p2Unread;
     const blockedByMe = isP1 ? chat.blockedByP1 : chat.blockedByP2;
     const blockedByOther = isP1 ? chat.blockedByP2 : chat.blockedByP1;
-    return { isP1, otherUid, otherUsername, myUnread, blockedByMe, blockedByOther };
+    return {
+      isP1,
+      otherUid,
+      otherDeleted,
+      otherUsername,
+      otherDisplayHandle,
+      myUnread,
+      blockedByMe,
+      blockedByOther,
+    };
   };
 
   const handleSend = async (e: FormEvent) => {
@@ -171,6 +185,10 @@ export function ChatView({
     if (!text) return;
 
     const meta = getChatMeta(activeChat);
+    if (meta.otherDeleted) {
+      onNotify('error', 'This user deleted their account. New messages cannot be sent.');
+      return;
+    }
     if (meta.blockedByMe || meta.blockedByOther) {
       onNotify('error', 'Messages cannot be sent while a block is active.');
       return;
@@ -286,8 +304,8 @@ export function ChatView({
       onNotify(
         'success',
         blockValue
-          ? `@${meta.otherUsername} blocked`
-          : `@${meta.otherUsername} unblocked`,
+          ? `${meta.otherDisplayHandle} blocked`
+          : `${meta.otherDisplayHandle} unblocked`,
       );
     } catch (err) {
       console.error('Failed to update block status:', err);
@@ -359,7 +377,7 @@ export function ChatView({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="font-mono-tabular text-sm font-semibold text-slate-900 truncate">
-                          @{meta.otherUsername}
+                          {meta.otherDisplayHandle}
                         </span>
                         {(meta.blockedByMe || meta.blockedByOther) && (
                           <span className="text-[11px] font-medium text-red-700">
@@ -420,16 +438,16 @@ export function ChatView({
                   </button>
                   <div className="min-w-0">
                     <p className="font-mono-tabular text-sm font-semibold text-slate-900 truncate">
-                      @{activeMeta.otherUsername}
+                      {activeMeta.otherDisplayHandle}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      In-app donor chat
+                      {activeMeta.otherDeleted ? 'Account deleted' : 'In-app donor chat'}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {onReport && !accountBlocked && (
+                  {onReport && !accountBlocked && !activeMeta.otherDeleted && (
                     <button
                       type="button"
                       onClick={() =>
@@ -460,15 +478,17 @@ export function ChatView({
                       Unblock user
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={blockingBusy}
-                      onClick={() => setConfirmBlockOpen(true)}
-                      className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shrink-0"
-                    >
-                      <Ban className="w-3.5 h-3.5" />
-                      Block user
-                    </button>
+                    !activeMeta.otherDeleted && (
+                      <button
+                        type="button"
+                        disabled={blockingBusy}
+                        onClick={() => setConfirmBlockOpen(true)}
+                        className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shrink-0"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        Block user
+                      </button>
+                    )
                   )}
                 </div>
               </div>
@@ -480,7 +500,9 @@ export function ChatView({
                   </div>
                 ) : messages.length === 0 ? (
                   <div className="py-8 text-center text-xs text-slate-500">
-                    Say hello to @{activeMeta.otherUsername}. Share only what you feel comfortable sharing.
+                    {activeMeta.otherDeleted
+                      ? 'This user deleted their account and their messages were removed.'
+                      : `Say hello to ${activeMeta.otherDisplayHandle}. Share only what you feel comfortable sharing.`}
                   </div>
                 ) : (
                   messages.map((msg) => {
@@ -541,9 +563,13 @@ export function ChatView({
                 <div className="p-3 bg-white border-t border-slate-200 text-center text-xs text-red-700">
                   Your account is currently under review or suspended. Sending messages is disabled.
                 </div>
+              ) : activeMeta.otherDeleted ? (
+                <div className="p-3 bg-white border-t border-slate-200 text-center text-xs text-slate-600">
+                  This user deleted their account. New messages cannot be sent in this conversation.
+                </div>
               ) : activeMeta.blockedByMe ? (
                 <div className="p-3 bg-white border-t border-slate-200 text-center text-xs text-slate-600">
-                  You blocked @{activeMeta.otherUsername}. Unblock to send messages again.
+                  You blocked {activeMeta.otherDisplayHandle}. Unblock to send messages again.
                 </div>
               ) : activeMeta.blockedByOther ? (
                 <div className="p-3 bg-white border-t border-slate-200 text-center text-xs text-red-700">
@@ -559,7 +585,7 @@ export function ChatView({
                     maxLength={1000}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    placeholder={`Message @${activeMeta.otherUsername}...`}
+                    placeholder={`Message ${activeMeta.otherDisplayHandle}...`}
                     className="flex-1 min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:border-red-500 focus:ring-2 focus:ring-red-500/15 outline-none text-slate-900"
                   />
                   <button
@@ -583,7 +609,7 @@ export function ChatView({
 
       <ConfirmModal
         open={confirmBlockOpen}
-        title={activeMeta ? `Block @${activeMeta.otherUsername}?` : 'Block user?'}
+        title={activeMeta ? `Block ${activeMeta.otherDisplayHandle}?` : 'Block user?'}
         message="They will no longer be able to send you messages in this chat until you unblock them."
         confirmLabel="Block user"
         cancelLabel="Cancel"

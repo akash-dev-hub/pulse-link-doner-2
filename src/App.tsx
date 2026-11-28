@@ -432,6 +432,7 @@ export default function App() {
         const matching = newlyArrived
           .filter(
             (n) =>
+              n.kind !== 'request_cancelled' &&
               !n.read &&
               n.bloodGroup === donor.bloodGroup,
           )
@@ -537,6 +538,35 @@ export default function App() {
       showToast('error', 'Could not sign out right now. Please try again.');
     }
   };
+
+  const handleAccountDeleted = useCallback(async () => {
+    const deletedUid = user?.uid;
+    stopActiveEmergencyAlert();
+    if (deletedUid) {
+      try {
+        window.localStorage.removeItem(`${ALERTS_STORAGE_PREFIX}${deletedUid}`);
+      } catch {
+        // ignore storage error
+      }
+    }
+    await signOut(auth).catch(() => undefined);
+    setOpenRequestForm(false);
+    setSelectedChatId(null);
+    setPendingRedirect(null);
+    setMyUsername(null);
+    setNeedsUsername(false);
+    setSuggestedUsername('');
+    setHasLegacyDonorProfile(false);
+    setDonorPublicProfile(null);
+    setUserRole('requester');
+    setIsAdmin(false);
+    setHospitalStatus(null);
+    setModerationStatus('active');
+    setModerationNote('');
+    setReportTarget(null);
+    setActiveTab('home');
+    showToast('success', 'Account deleted');
+  }, [user, stopActiveEmergencyAlert, showToast]);
 
   const handleEnableEmergencyAlerts = useCallback(async () => {
     if (!user) return;
@@ -1069,6 +1099,7 @@ export default function App() {
                 onUsernameUpdated={(nextUsername) => setMyUsername(nextUsername)}
                 onRoleUpdated={(nextRole) => setUserRole(nextRole)}
                 onOpenHospitals={() => setActiveTab('hospitals')}
+                onAccountDeleted={handleAccountDeleted}
                 onNotify={showToast}
               />
             )}
