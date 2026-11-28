@@ -1,0 +1,1545 @@
+{
+  "entities": {
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Unique lowercase username reservation mapped to a single user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "createdAt", "updatedAt"]
+    },
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public account identity holding only the user's unique username and UID (no real name, phone, or email).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "createdAt", "updatedAt"]
+    },
+    "DonorPublic": {
+      "title": "DonorPublic",
+      "description": "Publicly searchable donor profile containing ONLY username, blood group, approximate area, and in-app chat preference. Never stores real name, phone, email, exact coordinates, or raw donation dates.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "countryCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4
+        },
+        "countryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "stateCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "stateName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "locality": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "pincode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "visibleInSearch": {
+          "type": "boolean"
+        },
+        "eligibleAfterMs": {
+          "type": "number"
+        },
+        "searchActiveAfterMs": {
+          "type": "number"
+        },
+        "contactPreference": {
+          "type": "string",
+          "enum": ["chat", "hidden"]
+        },
+        "approxLat": {
+          "type": "number"
+        },
+        "approxLng": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastCompletedRequestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "bloodGroup",
+        "countryCode",
+        "countryName",
+        "stateCode",
+        "stateName",
+        "city",
+        "locality",
+        "pincode",
+        "visibleInSearch",
+        "eligibleAfterMs",
+        "searchActiveAfterMs",
+        "contactPreference",
+        "approxLat",
+        "approxLng",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DonorPrivate": {
+      "title": "DonorPrivate",
+      "description": "Owner-only private donor data storing real name, phone, email, last donation date, and exact geolocation coordinates.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150
+        },
+        "contactPreference": {
+          "type": "string",
+          "enum": ["chat"]
+        },
+        "lastDonationDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 10
+        },
+        "exactLat": {
+          "type": "number"
+        },
+        "exactLng": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastCompletedRequestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "phone",
+        "email",
+        "contactPreference",
+        "lastDonationDate",
+        "exactLat",
+        "exactLng",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmergencyRequest": {
+      "title": "EmergencyRequest",
+      "description": "Blood request linked to an approved hospital with verified workflow stages and no public contact numbers.",
+      "type": "object",
+      "properties": {
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "hospitalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hospitalName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "units": {
+          "type": "integer"
+        },
+        "unitsCompleted": {
+          "type": "integer"
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["critical", "urgent", "planned"]
+        },
+        "confirmedUrgency": {
+          "type": "string",
+          "enum": ["critical", "urgent", "planned"]
+        },
+        "countryCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4
+        },
+        "countryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "stateCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "stateName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "locality": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "pincode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "hospitalLat": {
+          "type": "number"
+        },
+        "hospitalLng": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "hospital_verified",
+            "donors_notified",
+            "donor_accepted",
+            "donor_verified",
+            "contacts_shared",
+            "donation_completed",
+            "cancelled",
+            "active",
+            "fulfilled"
+          ]
+        },
+        "hospitalVerifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "donorsNotifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "notifiedDonorCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "fulfilledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "cancelledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "cancelledBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "createdBy",
+        "createdByName",
+        "hospitalId",
+        "hospitalName",
+        "bloodGroup",
+        "units",
+        "unitsCompleted",
+        "urgency",
+        "confirmedUrgency",
+        "countryCode",
+        "countryName",
+        "stateCode",
+        "stateName",
+        "city",
+        "locality",
+        "pincode",
+        "hospitalLat",
+        "hospitalLng",
+        "notes",
+        "status",
+        "hospitalVerifiedAt",
+        "donorsNotifiedAt",
+        "notifiedDonorCount",
+        "createdAt",
+        "updatedAt",
+        "fulfilledAt",
+        "cancelledAt",
+        "cancelledBy"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification sent by the verifying hospital to eligible, visible donors nearby (without requester contact details).",
+      "type": "object",
+      "properties": {
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "units": {
+          "type": "integer"
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["critical", "urgent", "planned"]
+        },
+        "hospitalName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "locality": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "stateName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "countryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "hospitalLat": {
+          "type": "number"
+        },
+        "hospitalLng": {
+          "type": "number"
+        },
+        "sameLocality": {
+          "type": "boolean"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "recipientId",
+        "senderId",
+        "requestId",
+        "bloodGroup",
+        "units",
+        "urgency",
+        "hospitalName",
+        "city",
+        "locality",
+        "stateName",
+        "countryName",
+        "hospitalLat",
+        "hospitalLng",
+        "sameLocality",
+        "read",
+        "createdAt"
+      ]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "One-to-one chat thread between two participants with unread counts and per-user block flags.",
+      "type": "object",
+      "properties": {
+        "participantIds": {
+          "type": "array"
+        },
+        "p1Uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "p2Uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "p1Username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "p2Username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "p1Unread": {
+          "type": "integer"
+        },
+        "p2Unread": {
+          "type": "integer"
+        },
+        "blockedByP1": {
+          "type": "boolean"
+        },
+        "blockedByP2": {
+          "type": "boolean"
+        },
+        "lastMessageText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "lastMessageSenderId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "participantIds",
+        "p1Uid",
+        "p2Uid",
+        "p1Username",
+        "p2Username",
+        "p1Unread",
+        "p2Unread",
+        "blockedByP1",
+        "blockedByP2",
+        "lastMessageText",
+        "lastMessageSenderId",
+        "lastMessageAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message inside a one-to-one chat thread.",
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantIds": {
+          "type": "array"
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "chatId",
+        "participantIds",
+        "senderId",
+        "senderUsername",
+        "text",
+        "createdAt"
+      ]
+    },
+    "PublicStats": {
+      "title": "PublicStats",
+      "description": "Publicly readable aggregate counts (registered donors, active requests, fulfilled requests) containing zero personal data.",
+      "type": "object",
+      "properties": {
+        "registeredDonors": {
+          "type": "integer"
+        },
+        "activeRequests": {
+          "type": "integer"
+        },
+        "fulfilledRequests": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "registeredDonors",
+        "activeRequests",
+        "fulfilledRequests",
+        "updatedAt"
+      ]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Server-and-rules-enforced role record for RBAC (donor, requester, hospital, admin).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150
+        },
+        "username": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "role": {
+          "type": "string",
+          "enum": ["donor", "requester", "hospital", "admin"]
+        },
+        "assignedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "username", "role", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "Hospital": {
+      "title": "Hospital",
+      "description": "Registered hospital or blood bank with admin approval workflow and blood group unit inventory.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "facilityType": {
+          "type": "string",
+          "enum": ["hospital", "blood_bank"]
+        },
+        "licenseNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "contact": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "countryCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4
+        },
+        "countryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "stateCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "stateName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "locality": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "pincode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "inventory": {
+          "type": "object"
+        },
+        "inventoryUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "ownerUsername",
+        "name",
+        "facilityType",
+        "licenseNumber",
+        "contact",
+        "countryCode",
+        "countryName",
+        "stateCode",
+        "stateName",
+        "city",
+        "locality",
+        "pincode",
+        "lat",
+        "lng",
+        "status",
+        "reviewNote",
+        "reviewedBy",
+        "reviewedAt",
+        "inventory",
+        "inventoryUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RequestPrivateContact": {
+      "title": "RequestPrivateContact",
+      "description": "Private requester contact readable only by the requester and the assigned approved hospital.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hospitalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterContact": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "requesterUid",
+        "hospitalId",
+        "requesterContact",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RequestResponse": {
+      "title": "RequestResponse",
+      "description": "Donor acceptance/decline and hospital donor-verification/completion tracking for a blood request.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hospitalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "donor_accepted",
+            "donor_declined",
+            "donor_verified",
+            "contacts_shared",
+            "donation_completed",
+            "cancelled"
+          ]
+        },
+        "decisionNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "verifiedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "contactsSharedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "requesterUid",
+        "hospitalId",
+        "donorUid",
+        "donorUsername",
+        "bloodGroup",
+        "status",
+        "decisionNote",
+        "verifiedBy",
+        "verifiedAt",
+        "contactsSharedAt",
+        "completedBy",
+        "completedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RequestDonorContact": {
+      "title": "RequestDonorContact",
+      "description": "Private accepting donor contact readable only by that donor and the assigned hospital prior to sharing.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hospitalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorContact": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "donorUid",
+        "hospitalId",
+        "donorContact",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RequestSharedContact": {
+      "title": "RequestSharedContact",
+      "description": "Verified-match contact exchange readable strictly by the requester, verified donor, and assigned hospital.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hospitalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "donorUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "requesterContact": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "donorContact": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "sharedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sharedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "requesterUid",
+        "donorUid",
+        "hospitalId",
+        "requesterUsername",
+        "donorUsername",
+        "requesterContact",
+        "donorContact",
+        "sharedBy",
+        "sharedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuthLog": {
+      "title": "AuthLog",
+      "description": "Server-recorded signup and login event with keyed IP hash, random device ID, and 30-day retention expiration. Readable only by admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 150 },
+        "eventType": { "type": "string", "enum": ["signup", "login"] },
+        "ipHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "deviceId": { "type": "string", "minLength": 12, "maxLength": 64 },
+        "consentAccepted": { "type": "boolean" },
+        "deviceFlagged": { "type": "boolean" },
+        "ipFlagged": { "type": "boolean" },
+        "flagged": { "type": "boolean" },
+        "flagReasons": { "type": "array", "items": { "type": "string" } },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "username",
+        "email",
+        "eventType",
+        "ipHash",
+        "deviceId",
+        "consentAccepted",
+        "deviceFlagged",
+        "ipFlagged",
+        "flagged",
+        "flagReasons",
+        "expiresAt",
+        "createdAt"
+      ]
+    },
+    "SignupWindowCounter": {
+      "title": "SignupWindowCounter",
+      "description": "Opaque 24-hour keyed-hash counter tracking distinct signup hashes per device or IP without storing raw IPs or device IDs.",
+      "type": "object",
+      "properties": {
+        "windowStartMs": { "type": "number" },
+        "uidHashes": { "type": "array", "items": { "type": "string" } },
+        "count24h": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["windowStartMs", "uidHashes", "count24h", "updatedAt"]
+    },
+    "AccountModeration": {
+      "title": "AccountModeration",
+      "description": "Account flagging and moderation status (active, pending_review, suspended) managed by rate-limit detection and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 150 },
+        "status": { "type": "string", "enum": ["active", "pending_review", "suspended"] },
+        "requiresAdminReview": { "type": "boolean" },
+        "deviceFlagged": { "type": "boolean" },
+        "ipFlagged": { "type": "boolean" },
+        "reportedFlagged": { "type": "boolean" },
+        "flagReasons": { "type": "array", "items": { "type": "string" } },
+        "deviceSignupCount24h": { "type": "integer", "minimum": 0 },
+        "ipSignupCount24h": { "type": "integer", "minimum": 0 },
+        "lastDeviceId": { "type": "string", "maxLength": 64 },
+        "lastIpHash": { "type": "string", "maxLength": 64 },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": ["string", "null"], "format": "date-time" },
+        "flaggedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "username",
+        "email",
+        "status",
+        "requiresAdminReview",
+        "deviceFlagged",
+        "ipFlagged",
+        "reportedFlagged",
+        "flagReasons",
+        "deviceSignupCount24h",
+        "ipSignupCount24h",
+        "lastDeviceId",
+        "lastIpHash",
+        "reviewNote",
+        "reviewedBy",
+        "reviewedAt",
+        "flaggedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserRateLimit": {
+      "title": "UserRateLimit",
+      "description": "Per-user atomic rate limit windows enforcing max 3 emergency requests per 24 hours and max 10 chat messages per minute.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reqWindowStart": { "type": ["string", "null"], "format": "date-time" },
+        "reqCount": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "msgWindowStart": { "type": ["string", "null"], "format": "date-time" },
+        "msgCount": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "reqWindowStart", "reqCount", "msgWindowStart", "msgCount", "updatedAt"]
+    },
+    "AbuseReport": {
+      "title": "AbuseReport",
+      "description": "User-submitted moderation report targeting a user, emergency request, or chat message.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterUsername": { "type": "string", "maxLength": 24 },
+        "targetType": { "type": "string", "enum": ["user", "request", "message"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetUsername": { "type": "string", "maxLength": 24 },
+        "contextId": { "type": "string", "maxLength": 128 },
+        "targetPreview": { "type": "string", "maxLength": 300 },
+        "reason": { "type": "string", "enum": ["spam", "harassment", "fake_request", "suspicious_activity", "other"] },
+        "details": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "approved_dismissed", "suspended", "restored"] },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reporterUid",
+        "reporterUsername",
+        "targetType",
+        "targetId",
+        "targetUid",
+        "targetUsername",
+        "contextId",
+        "targetPreview",
+        "reason",
+        "details",
+        "status",
+        "reviewNote",
+        "reviewedBy",
+        "reviewedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ThankYouCard": {
+      "title": "ThankYouCard",
+      "description": "Donor-only Thank You card created by the assigned hospital upon donation completion, containing zero patient details.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "responseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorUsername": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "donationDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "hospitalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hospitalName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId",
+        "responseId",
+        "donorUid",
+        "donorUsername",
+        "bloodGroup",
+        "donationDate",
+        "hospitalId",
+        "hospitalName",
+        "message",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeviceRegistration": {
+      "title": "DeviceRegistration",
+      "description": "One-account-per-device lock created during server-gated signup and readable/deletable only by admins (30-day retention).",
+      "type": "object",
+      "properties": {
+        "deviceHash": { "type": "string", "minLength": 16, "maxLength": 64 },
+        "deviceId": { "type": "string", "minLength": 12, "maxLength": 64 },
+        "registeredUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "registeredUsername": { "type": "string", "maxLength": 24 },
+        "registeredEmail": { "type": "string", "maxLength": 150 },
+        "ipHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "deviceHash",
+        "deviceId",
+        "registeredUid",
+        "registeredUsername",
+        "registeredEmail",
+        "ipHash",
+        "expiresAt",
+        "createdAt"
+      ]
+    },
+    "AccountSignup": {
+      "title": "AccountSignup",
+      "description": "Server-attested signup record blocking accounts created directly via client auth bypassing server signup checks (admin-only readable, 30-day retention).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceHash": { "type": "string", "minLength": 16, "maxLength": 64 },
+        "deviceId": { "type": "string", "minLength": 12, "maxLength": 64 },
+        "ipHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "provider": { "type": "string", "enum": ["password", "google", "other"] },
+        "consentAccepted": { "type": "boolean" },
+        "serverSig": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "deviceHash",
+        "deviceId",
+        "ipHash",
+        "provider",
+        "consentAccepted",
+        "serverSig",
+        "expiresAt",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/usernames/{usernameLower}": {
+      "schema": {
+        "$ref": "#/entities/UsernameReservation"
+      },
+      "description": "Unique lowercase username claims mapped to owner UID."
+    },
+    "/users_public/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserPublic"
+      },
+      "description": "Public username identity for every signed-in user."
+    },
+    "/donors_public/{donorId}": {
+      "schema": {
+        "$ref": "#/entities/DonorPublic"
+      },
+      "description": "Publicly searchable donor entries with username, blood group, approximate coordinates, and chat preference only."
+    },
+    "/donors_private/{donorId}": {
+      "schema": {
+        "$ref": "#/entities/DonorPrivate"
+      },
+      "description": "Owner-only private donor PII (fullName, phone, email, lastDonationDate, exactLat, exactLng)."
+    },
+    "/emergency_requests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/EmergencyRequest"
+      },
+      "description": "Verified blood request records linked to an approved hospital without public contact numbers."
+    },
+    "/notifications/{notificationId}": {
+      "schema": {
+        "$ref": "#/entities/Notification"
+      },
+      "description": "In-app emergency alerts sent by the verifying hospital to eligible nearby donors."
+    },
+    "/chats/{chatId}": {
+      "schema": {
+        "$ref": "#/entities/Chat"
+      },
+      "description": "One-to-one chat conversations between two users."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ChatMessage"
+      },
+      "description": "Messages belonging to a one-to-one chat thread."
+    },
+    "/public_stats/{statId}": {
+      "schema": {
+        "$ref": "#/entities/PublicStats"
+      },
+      "description": "Aggregate public summary counters containing no personal data."
+    },
+    "/user_roles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserRole"
+      },
+      "description": "User RBAC role assignments (donor, requester, hospital, admin) readable by owner or admin."
+    },
+    "/hospitals/{hospitalId}": {
+      "schema": {
+        "$ref": "#/entities/Hospital"
+      },
+      "description": "Registered hospitals and blood banks with pending/approved/rejected status and available units per blood group."
+    },
+    "/request_private_contacts/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/RequestPrivateContact"
+      },
+      "description": "Private requester contact details accessible only to the requester and assigned hospital."
+    },
+    "/request_responses/{responseId}": {
+      "schema": {
+        "$ref": "#/entities/RequestResponse"
+      },
+      "description": "Donor responses and hospital verification/completion status per request and donor."
+    },
+    "/request_donor_contacts/{responseId}": {
+      "schema": {
+        "$ref": "#/entities/RequestDonorContact"
+      },
+      "description": "Private accepting donor contact accessible only to that donor and assigned hospital."
+    },
+    "/request_shared_contacts/{responseId}": {
+      "schema": {
+        "$ref": "#/entities/RequestSharedContact"
+      },
+      "description": "Scoped contact exchange created after hospital donor verification, readable only by that requester, donor, and hospital."
+    },
+    "/auth_logs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AuthLog"
+      },
+      "description": "Admin-only signup/login security audit logs with keyed IP hash, random device ID, and 30-day retention expiration."
+    },
+    "/device_signup_windows/{deviceHash}": {
+      "schema": {
+        "$ref": "#/entities/SignupWindowCounter"
+      },
+      "description": "Opaque keyed-hash 24h signup counter per device ID (no PII)."
+    },
+    "/ip_signup_windows/{ipWindowHash}": {
+      "schema": {
+        "$ref": "#/entities/SignupWindowCounter"
+      },
+      "description": "Opaque keyed-hash 24h signup counter per IP address (no raw IP)."
+    },
+    "/account_moderation/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AccountModeration"
+      },
+      "description": "Account flagging and admin moderation status (active, pending_review, suspended)."
+    },
+    "/user_rate_limits/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserRateLimit"
+      },
+      "description": "Per-user atomic sliding-window counters for emergency requests (3/24h) and chat messages (10/min)."
+    },
+    "/reports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/AbuseReport"
+      },
+      "description": "Abuse and spam reports submitted against users, emergency requests, or chat messages."
+    },
+    "/thank_you_cards/{cardId}": {
+      "schema": {
+        "$ref": "#/entities/ThankYouCard"
+      },
+      "description": "Donor-only Thank You cards generated when an assigned hospital marks a donation completed (no patient details)."
+    },
+    "/device_registrations/{deviceHash}": {
+      "schema": {
+        "$ref": "#/entities/DeviceRegistration"
+      },
+      "description": "Admin-only one-signup-per-device lock records supporting admin device resets and 30-day retention."
+    },
+    "/account_signups/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AccountSignup"
+      },
+      "description": "Admin-only server-attested signup receipts preventing direct client signup bypasses."
+    }
+  }
+}
+

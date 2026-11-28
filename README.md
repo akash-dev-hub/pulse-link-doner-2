@@ -1,11 +1,23 @@
-<div align="center">
+# PulseLine - Blood Donor Finder
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Problem Statement: SW-11 (HealthTech / Web Development)
 
-  <h1>Built with AI Studio</h2>
+## Problem
+Families lose critical time finding blood donors through forwarded messages and calls.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Features
+- Donor registration and login
+- Search donors by blood group and location
+- Emergency request board with close option
+- 90-day eligibility check
+- Map view
+- In-app notifications
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Tech Stack
+Google AI Studio, React, Firebase Authentication, Cloud Firestore
 
-</div>
+## Privacy
+Donors control their visibility.
+
+## Future Scope
+Compatible blood group matching, SMS/email alerts
