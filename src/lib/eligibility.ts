@@ -35,12 +35,10 @@ import {
 export const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 export const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 export const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
-export const ONE_MINUTE_MS = 60 * 1000;
 export const MAX_NEW_ACCOUNTS_PER_DEVICE_24H = 3;
 export const MAX_SIGNUPS_PER_DEVICE = 1;
 export const MAX_NEW_ACCOUNTS_PER_IP_24H = 3;
 export const RATE_LIMIT_REQUESTS_PER_DAY = 3;
-export const RATE_LIMIT_MESSAGES_PER_MIN = 10;
 export const HIDDEN_SEARCH_SENTINEL_MS = 9999999999999;
 export const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -520,6 +518,7 @@ export function normalizeChatThread(raw: Record<string, unknown>, id: string): C
 
 export function normalizeChatMessage(raw: Record<string, unknown>, id: string): ChatMessage {
   const participants = Array.isArray(raw.participantIds) ? raw.participantIds : [];
+  const deleted = Boolean(raw.deleted);
   return {
     id,
     chatId: typeof raw.chatId === 'string' ? raw.chatId : '',
@@ -529,7 +528,9 @@ export function normalizeChatMessage(raw: Record<string, unknown>, id: string): 
     ],
     senderId: typeof raw.senderId === 'string' ? raw.senderId : '',
     senderUsername: typeof raw.senderUsername === 'string' ? raw.senderUsername : 'user',
-    text: typeof raw.text === 'string' ? raw.text : '',
+    text: deleted ? '' : typeof raw.text === 'string' ? raw.text : '',
+    deleted,
+    deletedAtMs: raw.deletedAt ? coerceTimestampMs(raw.deletedAt) : null,
     createdAtMs: coerceTimestampMs(raw.createdAt),
   };
 }

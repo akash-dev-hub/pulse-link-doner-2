@@ -469,7 +469,8 @@ service cloud.firestore {
         'chatId', 'participantIds', 'senderId', 'senderUsername', 'text', 'createdAt'
       ])
       && data.keys().hasOnly([
-        'chatId', 'participantIds', 'senderId', 'senderUsername', 'text', 'createdAt'
+        'chatId', 'participantIds', 'senderId', 'senderUsername', 'text', 'createdAt',
+        'deleted', 'deletedAt'
       ])
       && data.chatId is string && data.chatId == chatId
       && data.participantIds is list && data.participantIds.size() == 2
@@ -477,7 +478,13 @@ service cloud.firestore {
       && data.participantIds[1] is string && isValidId(data.participantIds[1])
       && data.senderId is string && isValidId(data.senderId) && data.senderId == request.auth.uid
       && isValidUsername(data.senderUsername)
-      && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+      && (!('deleted' in data) || data.deleted is bool)
+      && (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is timestamp)
+      && (
+        (('deleted' in data && data.deleted == true) && data.text is string && data.text == '')
+        ||
+        ((!('deleted' in data) || data.deleted == false) && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000)
+      )
       && data.createdAt is timestamp;
     }
 
@@ -624,7 +631,7 @@ service cloud.firestore {
       && (data.reqWindowStart == null || data.reqWindowStart is timestamp)
       && data.reqCount is int && data.reqCount >= 0 && data.reqCount <= 3
       && (data.msgWindowStart == null || data.msgWindowStart is timestamp)
-      && data.msgCount is int && data.msgCount >= 0 && data.msgCount <= 10
+      && data.msgCount is int && data.msgCount >= 0 && data.msgCount <= 1000000
       && data.updatedAt is timestamp;
     }
 
@@ -1508,6 +1515,15 @@ service cloud.firestore {
               'lastMessageText', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'
             ])
           )
+          ||
+          (
+            existing().lastMessageSenderId == request.auth.uid
+            && incoming().lastMessageText == 'Message deleted'
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if false;
@@ -1526,6 +1542,9 @@ service cloud.firestore {
           && isValidId(chatId)
           && isValidId(messageId)
           && isValidChatMessage(incoming(), chatId)
+          && !('deleted' in incoming())
+          && !('deletedAt' in incoming())
+          && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/chats/$(chatId))
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
           && incoming().participantIds == get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
@@ -1535,13 +1554,28 @@ service cloud.firestore {
             || get(/databases/$(database)/documents/chats/$(chatId)).data.p1Deleted == false)
           && (!('p2Deleted' in get(/databases/$(database)/documents/chats/$(chatId)).data)
             || get(/databases/$(database)/documents/chats/$(chatId)).data.p2Deleted == false)
-          && getAfter(/databases/$(database)/documents/chats/$(chatId)).data.lastMessageAt == request.time
-          && existsAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid))
-          && getAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid)).data.msgCount >= 1
-          && getAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid)).data.msgCount <= 10
-          && getAfter(/databases/$(database)/documents/user_rate_limits/$(request.auth.uid)).data.updatedAt == request.time;
+          && getAfter(/databases/$(database)/documents/chats/$(chatId)).data.lastMessageAt == request.time;
 
-        allow update: if false;
+        allow update: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), chatId)
+          && existing().senderId == request.auth.uid
+          && (!('deleted' in existing()) || existing().deleted == false)
+          && incoming().deleted == true
+          && incoming().text == ''
+          && incoming().deletedAt == request.time
+          && incoming().chatId == existing().chatId
+          && incoming().participantIds == existing().participantIds
+          && incoming().senderId == existing().senderId
+          && incoming().senderUsername == existing().senderUsername
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'text', 'deleted', 'deletedAt'
+          ])
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+
         allow delete: if isVerifiedUser()
           && isValidId(chatId)
           && isValidId(messageId)
@@ -1842,17 +1876,10 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserRateLimit(incoming(), userId)
         && incoming().updatedAt == request.time
-        && (
-          (incoming().reqCount == 1
-            && incoming().reqWindowStart == request.time
-            && incoming().msgCount == 0
-            && incoming().msgWindowStart == null)
-          ||
-          (incoming().msgCount == 1
-            && incoming().msgWindowStart == request.time
-            && incoming().reqCount == 0
-            && incoming().reqWindowStart == null)
-        );
+        && incoming().reqCount == 1
+        && incoming().reqWindowStart == request.time
+        && incoming().msgCount == 0
+        && incoming().msgWindowStart == null;
 
       allow update: if isVerifiedUser()
         && isAccountActive(request.auth.uid)
@@ -1861,44 +1888,21 @@ service cloud.firestore {
         && isValidUserRateLimit(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
+        && incoming().msgWindowStart == existing().msgWindowStart
+        && incoming().msgCount == existing().msgCount
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'reqWindowStart', 'reqCount', 'updatedAt'
+        ])
         && (
-          (
-            incoming().msgWindowStart == existing().msgWindowStart
-            && incoming().msgCount == existing().msgCount
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'reqWindowStart', 'reqCount', 'updatedAt'
-            ])
-            && (
-              ((existing().reqWindowStart == null || request.time > existing().reqWindowStart + duration.value(24, 'h'))
-                && incoming().reqWindowStart == request.time
-                && incoming().reqCount == 1)
-              ||
-              (existing().reqWindowStart != null
-                && request.time <= existing().reqWindowStart + duration.value(24, 'h')
-                && incoming().reqWindowStart == existing().reqWindowStart
-                && incoming().reqCount == existing().reqCount + 1
-                && incoming().reqCount <= 3)
-            )
-          )
+          ((existing().reqWindowStart == null || request.time > existing().reqWindowStart + duration.value(24, 'h'))
+            && incoming().reqWindowStart == request.time
+            && incoming().reqCount == 1)
           ||
-          (
-            incoming().reqWindowStart == existing().reqWindowStart
-            && incoming().reqCount == existing().reqCount
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'msgWindowStart', 'msgCount', 'updatedAt'
-            ])
-            && (
-              ((existing().msgWindowStart == null || request.time > existing().msgWindowStart + duration.value(60, 's'))
-                && incoming().msgWindowStart == request.time
-                && incoming().msgCount == 1)
-              ||
-              (existing().msgWindowStart != null
-                && request.time <= existing().msgWindowStart + duration.value(60, 's')
-                && incoming().msgWindowStart == existing().msgWindowStart
-                && incoming().msgCount == existing().msgCount + 1
-                && incoming().msgCount <= 10)
-            )
-          )
+          (existing().reqWindowStart != null
+            && request.time <= existing().reqWindowStart + duration.value(24, 'h')
+            && incoming().reqWindowStart == existing().reqWindowStart
+            && incoming().reqCount == existing().reqCount + 1
+            && incoming().reqCount <= 3)
         );
 
       allow delete: if (isAdmin() || (isVerifiedUser() && isOwner(userId))) && isValidId(userId);

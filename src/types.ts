@@ -246,6 +246,8 @@ export interface ChatMessage {
   senderId: string;
   senderUsername: string;
   text: string;
+  deleted?: boolean;
+  deletedAtMs?: number | null;
   createdAtMs: number;
 }
 

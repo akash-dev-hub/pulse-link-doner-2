@@ -640,6 +640,13 @@
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "deletedAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
         }
       },
       "required": [
@@ -1233,14 +1240,14 @@
     },
     "UserRateLimit": {
       "title": "UserRateLimit",
-      "description": "Per-user atomic rate limit windows enforcing max 3 emergency requests per 24 hours and max 10 chat messages per minute.",
+      "description": "Per-user atomic rate limit window enforcing max 3 emergency requests per 24 hours.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "reqWindowStart": { "type": ["string", "null"], "format": "date-time" },
         "reqCount": { "type": "integer", "minimum": 0, "maximum": 3 },
         "msgWindowStart": { "type": ["string", "null"], "format": "date-time" },
-        "msgCount": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "msgCount": { "type": "integer", "minimum": 0 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "reqWindowStart", "reqCount", "msgWindowStart", "msgCount", "updatedAt"]

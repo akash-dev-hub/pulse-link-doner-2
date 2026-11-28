@@ -4882,7 +4882,9 @@ async function startServer() {
               ? latestOther.data.createdAt
               : null;
           const nextLastText = latestOther
-            ? cleanStr(latestOther.data.text, 1000)
+            ? latestOther.data.deleted === true
+              ? 'Message deleted'
+              : cleanStr(latestOther.data.text, 1000)
             : '';
           const nextLastSenderId = latestOther
             ? cleanStr(latestOther.data.senderId, 128)

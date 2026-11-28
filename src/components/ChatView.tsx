@@ -10,17 +10,22 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { ArrowLeft, Ban, Flag, Loader2, Send, ShieldOff } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  Ban,
+  Flag,
+  Loader2,
+  MoreVertical,
+  Send,
+  ShieldOff,
+  Trash2,
+} from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal.tsx';
 import type { ReportTargetDraft } from './ReportModal.tsx';
-import {
-  normalizeChatMessage,
-  normalizeUserRateLimit,
-  ONE_MINUTE_MS,
-  RATE_LIMIT_MESSAGES_PER_MIN,
-} from '../lib/eligibility.ts';
+import { normalizeChatMessage } from '../lib/eligibility.ts';
 import { db } from '../lib/firebase.ts';
-import type { ChatMessage, ChatThread, UserRateLimit } from '../types.ts';
+import type { ChatMessage, ChatThread } from '../types.ts';
 
 interface ChatViewProps {
   user: User;
@@ -33,6 +38,8 @@ interface ChatViewProps {
   accountBlocked?: boolean;
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
+
+const NEAR_BOTTOM_THRESHOLD_PX = 80;
 
 export function ChatView({
   user,
@@ -51,45 +58,17 @@ export function ChatView({
   const [sending, setSending] = useState(false);
   const [blockingBusy, setBlockingBusy] = useState(false);
   const [confirmBlockOpen, setConfirmBlockOpen] = useState(false);
-  const [rateLimit, setRateLimit] = useState<UserRateLimit | null>(null);
-  const [rateLimitLoaded, setRateLimitLoaded] = useState(false);
-  const [clockOffsetMs, setClockOffsetMs] = useState(0);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [openMessageMenuId, setOpenMessageMenuId] = useState<string | null>(null);
+  const [pendingDeleteMsg, setPendingDeleteMsg] = useState<ChatMessage | null>(null);
+  const [deletingMessage, setDeletingMessage] = useState(false);
+  const [showNewMessageBtn, setShowNewMessageBtn] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/health')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { serverTimeMs?: number } | null) => {
-        if (!cancelled && data && typeof data.serverTimeMs === 'number') {
-          setClockOffsetMs(data.serverTimeMs - Date.now());
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    setRateLimitLoaded(false);
-    const unsub = onSnapshot(
-      doc(db, 'user_rate_limits', user.uid),
-      (snap) => {
-        if (snap.exists()) {
-          setRateLimit(normalizeUserRateLimit(snap.data() as Record<string, unknown>, snap.id));
-        } else {
-          setRateLimit(null);
-        }
-        setRateLimitLoaded(true);
-      },
-      () => {
-        setRateLimit(null);
-        setRateLimitLoaded(true);
-      },
-    );
-    return () => unsub();
-  }, [user.uid]);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef(true);
+  const loadedChatIdRef = useRef<string | null>(null);
+  const prevLastMsgIdRef = useRef<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const sortedChats = useMemo(
     () => [...chats].sort((a, b) => b.updatedAtMs - a.updatedAtMs),
@@ -100,6 +79,80 @@ export function ChatView({
     () => sortedChats.find((c) => c.id === selectedChatId) || null,
     [sortedChats, selectedChatId],
   );
+
+  // Keep mobile active chat sized to the live visualViewport when the software keyboard opens/closes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const syncViewportVars = () => {
+      const root = document.documentElement;
+      const vv = window.visualViewport;
+      if (vv) {
+        root.style.setProperty('--chat-vp-top', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+        root.style.setProperty('--chat-vp-height', `${Math.max(240, Math.round(vv.height))}px`);
+      } else {
+        root.style.setProperty('--chat-vp-top', '0px');
+        root.style.setProperty('--chat-vp-height', `${window.innerHeight}px`);
+      }
+
+      if (window.innerWidth < 768 && isNearBottomRef.current && scrollContainerRef.current) {
+        window.requestAnimationFrame(() => {
+          const el = scrollContainerRef.current;
+          if (el) {
+            el.scrollTop = el.scrollHeight;
+          }
+        });
+      }
+    };
+
+    syncViewportVars();
+    window.addEventListener('resize', syncViewportVars);
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', syncViewportVars);
+      vv.addEventListener('scroll', syncViewportVars);
+    }
+
+    return () => {
+      window.removeEventListener('resize', syncViewportVars);
+      if (vv) {
+        vv.removeEventListener('resize', syncViewportVars);
+        vv.removeEventListener('scroll', syncViewportVars);
+      }
+      document.documentElement.style.removeProperty('--chat-vp-top');
+      document.documentElement.style.removeProperty('--chat-vp-height');
+    };
+  }, [activeChat?.id]);
+
+  // Close open message action menu on outside pointer click
+  useEffect(() => {
+    if (!openMessageMenuId) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-message-menu-root="true"]')) return;
+      setOpenMessageMenuId(null);
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    return () => window.removeEventListener('pointerdown', handlePointerDown);
+  }, [openMessageMenuId]);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Reset per-thread scroll & menu state when switching conversations
+  useEffect(() => {
+    loadedChatIdRef.current = null;
+    prevLastMsgIdRef.current = null;
+    isNearBottomRef.current = true;
+    setShowNewMessageBtn(false);
+    setOpenMessageMenuId(null);
+    setPendingDeleteMsg(null);
+  }, [activeChat?.id]);
 
   // Listen to messages in the active conversation
   useEffect(() => {
@@ -146,9 +199,66 @@ export function ChatView({
     });
   }, [activeChat, user.uid]);
 
+  // Smart auto-scroll: initial thread open jumps to bottom; new incoming messages scroll only if near bottom
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [messages.length, activeChat?.id]);
+    if (!activeChat || messagesLoading) return;
+
+    const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+    const lastMsgId = lastMsg ? lastMsg.id : null;
+
+    if (loadedChatIdRef.current !== activeChat.id) {
+      loadedChatIdRef.current = activeChat.id;
+      prevLastMsgIdRef.current = lastMsgId;
+      isNearBottomRef.current = true;
+      setShowNewMessageBtn(false);
+
+      window.requestAnimationFrame(() => {
+        const el = scrollContainerRef.current;
+        if (el) {
+          el.scrollTop = el.scrollHeight;
+        }
+      });
+      return;
+    }
+
+    if (lastMsgId && lastMsgId !== prevLastMsgIdRef.current) {
+      prevLastMsgIdRef.current = lastMsgId;
+      const sentByMe = lastMsg?.senderId === user.uid;
+      if (sentByMe || isNearBottomRef.current) {
+        window.requestAnimationFrame(() => {
+          const el = scrollContainerRef.current;
+          if (el) {
+            el.scrollTop = el.scrollHeight;
+            isNearBottomRef.current = true;
+          }
+        });
+        setShowNewMessageBtn(false);
+      } else {
+        setShowNewMessageBtn(true);
+      }
+    } else {
+      prevLastMsgIdRef.current = lastMsgId;
+    }
+  }, [activeChat?.id, messagesLoading, messages, user.uid]);
+
+  const handleMessagesScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom <= NEAR_BOTTOM_THRESHOLD_PX;
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom && showNewMessageBtn) {
+      setShowNewMessageBtn(false);
+    }
+  };
+
+  const scrollToBottomSmooth = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    isNearBottomRef.current = true;
+    setShowNewMessageBtn(false);
+  };
 
   const getChatMeta = (chat: ChatThread) => {
     const isP1 = chat.p1Uid === user.uid;
@@ -194,26 +304,10 @@ export function ChatView({
       return;
     }
 
-    const serverNowMs = Date.now() + clockOffsetMs;
-    const inActiveWindow = Boolean(
-      rateLimit &&
-        rateLimit.msgWindowStartMs !== null &&
-        serverNowMs - rateLimit.msgWindowStartMs <= ONE_MINUTE_MS,
-    );
-
-    if (inActiveWindow && rateLimit && rateLimit.msgCount >= RATE_LIMIT_MESSAGES_PER_MIN) {
-      onNotify(
-        'error',
-        `Rate limit reached: you can send up to ${RATE_LIMIT_MESSAGES_PER_MIN} chat messages per minute. Please wait a moment.`,
-      );
-      return;
-    }
-
     setSending(true);
     try {
       const msgRef = doc(collection(db, 'chats', activeChat.id, 'messages'));
       const chatRef = doc(db, 'chats', activeChat.id);
-      const rateRef = doc(db, 'user_rate_limits', user.uid);
       const batch = writeBatch(db);
 
       batch.set(msgRef, {
@@ -237,39 +331,10 @@ export function ChatView({
         ...unreadUpdates,
       });
 
-      if (!rateLimit && rateLimitLoaded) {
-        batch.set(rateRef, {
-          uid: user.uid,
-          reqWindowStart: null,
-          reqCount: 0,
-          msgWindowStart: serverTimestamp(),
-          msgCount: 1,
-          updatedAt: serverTimestamp(),
-        });
-      } else if (!rateLimit) {
-        batch.set(rateRef, {
-          uid: user.uid,
-          reqWindowStart: null,
-          reqCount: 0,
-          msgWindowStart: serverTimestamp(),
-          msgCount: 1,
-          updatedAt: serverTimestamp(),
-        });
-      } else if (!inActiveWindow || rateLimit.msgWindowStartMs === null) {
-        batch.update(rateRef, {
-          msgWindowStart: serverTimestamp(),
-          msgCount: 1,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        batch.update(rateRef, {
-          msgCount: rateLimit.msgCount + 1,
-          updatedAt: serverTimestamp(),
-        });
-      }
-
       await batch.commit();
       setDraft('');
+      isNearBottomRef.current = true;
+      setShowNewMessageBtn(false);
     } catch (err) {
       console.error('Failed to send message:', err);
       const code =
@@ -279,13 +344,56 @@ export function ChatView({
       if (code === 'permission-denied') {
         onNotify(
           'error',
-          `Message blocked: you may have reached the ${RATE_LIMIT_MESSAGES_PER_MIN} messages per minute limit or your account is under review.`,
+          'Message blocked: you may be blocked in this chat or your account is under review.',
         );
       } else {
         onNotify('error', 'Could not send message. Please try again.');
       }
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleConfirmDeleteMessage = async () => {
+    if (!activeChat || !pendingDeleteMsg) return;
+    if (pendingDeleteMsg.senderId !== user.uid || pendingDeleteMsg.deleted) {
+      setPendingDeleteMsg(null);
+      return;
+    }
+
+    setDeletingMessage(true);
+    try {
+      const msgRef = doc(db, 'chats', activeChat.id, 'messages', pendingDeleteMsg.id);
+      const batch = writeBatch(db);
+
+      batch.update(msgRef, {
+        deleted: true,
+        deletedAt: serverTimestamp(),
+        text: '',
+      });
+
+      const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+      const isLatestInThread =
+        (lastMsg !== null && lastMsg.id === pendingDeleteMsg.id) ||
+        (activeChat.lastMessageSenderId === user.uid &&
+          activeChat.lastMessageText === pendingDeleteMsg.text &&
+          (!lastMsg || pendingDeleteMsg.createdAtMs >= lastMsg.createdAtMs));
+
+      if (isLatestInThread && activeChat.lastMessageSenderId === user.uid) {
+        batch.update(doc(db, 'chats', activeChat.id), {
+          lastMessageText: 'Message deleted',
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+      setPendingDeleteMsg(null);
+      onNotify('success', 'Message deleted for everyone');
+    } catch (err) {
+      console.error('Failed to delete message:', err);
+      onNotify('error', 'Could not delete message right now. Please try again.');
+    } finally {
+      setDeletingMessage(false);
     }
   };
 
@@ -315,6 +423,14 @@ export function ChatView({
     }
   };
 
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    touchStartPosRef.current = null;
+  };
+
   const activeMeta = activeChat ? getChatMeta(activeChat) : null;
 
   return (
@@ -324,24 +440,24 @@ export function ChatView({
           Messages
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          Private one-to-one chat. Only usernames are shown—never real names, phone numbers, or emails. Up to {RATE_LIMIT_MESSAGES_PER_MIN} messages per minute.
+          Private one-to-one chat. Only usernames are shown—never real names, phone numbers, or emails.
         </p>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[480px] max-h-[72vh]">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid grid-cols-1 md:grid-cols-12 h-[calc(100dvh-14.5rem)] min-h-[380px] md:h-[calc(100dvh-13.5rem)] md:min-h-[460px] md:max-h-[720px]">
         {/* Inbox Sidebar */}
         <aside
-          className={`md:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col overflow-hidden ${
+          className={`md:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col min-h-0 h-full overflow-hidden ${
             activeChat ? 'hidden md:flex' : 'flex'
           }`}
         >
-          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 shrink-0">
             <h2 className="text-xs font-semibold text-slate-700 uppercase tracking-wide">
               Inbox ({sortedChats.length})
             </h2>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          <div className="flex-1 min-h-0 overflow-y-auto chat-scrollbar divide-y divide-slate-100">
             {chatsLoading ? (
               <div className="p-4 space-y-3">
                 <div className="h-12 bg-slate-100 rounded-lg" />
@@ -364,6 +480,7 @@ export function ChatView({
                       minute: '2-digit',
                     })
                   : '';
+                const isDeletedPreview = chat.lastMessageText === 'Message deleted';
 
                 return (
                   <button
@@ -385,7 +502,11 @@ export function ChatView({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-600 truncate mt-0.5">
+                      <p
+                        className={`text-xs truncate mt-0.5 ${
+                          isDeletedPreview ? 'italic text-slate-500' : 'text-slate-600'
+                        }`}
+                      >
                         {chat.lastMessageText || 'No messages yet'}
                       </p>
                     </div>
@@ -409,10 +530,12 @@ export function ChatView({
           </div>
         </aside>
 
-        {/* Active Conversation */}
+        {/* Active Conversation (on mobile fills live visualViewport so keyboard never obscures input/header) */}
         <section
-          className={`md:col-span-8 flex flex-col overflow-hidden bg-slate-50 ${
-            activeChat ? 'flex' : 'hidden md:flex'
+          className={`${
+            activeChat
+              ? 'fixed left-0 right-0 top-[var(--chat-vp-top,0px)] h-[var(--chat-vp-height,100dvh)] z-[45] flex flex-col overflow-hidden bg-slate-50 md:static md:inset-auto md:h-full md:z-auto md:col-span-8'
+              : 'hidden md:flex md:col-span-8 md:h-full md:min-h-0 flex-col overflow-hidden bg-slate-50'
           }`}
         >
           {!activeChat || !activeMeta ? (
@@ -426,15 +549,16 @@ export function ChatView({
             </div>
           ) : (
             <>
-              <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
+              {/* Fixed Conversation Header */}
+              <div className="shrink-0 px-3 sm:px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-3">
+                <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={() => onSelectChat(null)}
                     aria-label="Back to inbox"
-                    className="md:hidden p-1.5 -ml-1 text-slate-600 hover:text-slate-900 rounded-lg"
+                    className="md:hidden min-h-[36px] min-w-[36px] flex items-center justify-center -ml-1 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg shrink-0"
                   >
-                    <ArrowLeft className="w-4 h-4" />
+                    <ArrowLeft className="w-5 h-5" />
                   </button>
                   <div className="min-w-0">
                     <p className="font-mono-tabular text-sm font-semibold text-slate-900 truncate">
@@ -460,10 +584,11 @@ export function ChatView({
                           targetPreview: `Chat user @${activeMeta.otherUsername}`,
                         })
                       }
-                      className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg flex items-center gap-1.5 shrink-0"
+                      aria-label="Report user"
+                      className="min-h-[36px] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg flex items-center gap-1.5 shrink-0"
                     >
                       <Flag className="w-3.5 h-3.5 text-slate-500" />
-                      Report
+                      <span className="hidden sm:inline">Report</span>
                     </button>
                   )}
 
@@ -472,10 +597,10 @@ export function ChatView({
                       type="button"
                       disabled={blockingBusy}
                       onClick={() => void handleToggleBlock(false)}
-                      className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shrink-0"
+                      className="min-h-[36px] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shrink-0"
                     >
                       <ShieldOff className="w-3.5 h-3.5" />
-                      Unblock user
+                      <span>Unblock</span>
                     </button>
                   ) : (
                     !activeMeta.otherDeleted && (
@@ -483,110 +608,243 @@ export function ChatView({
                         type="button"
                         disabled={blockingBusy}
                         onClick={() => setConfirmBlockOpen(true)}
-                        className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shrink-0"
+                        className="min-h-[36px] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shrink-0"
                       >
                         <Ban className="w-3.5 h-3.5" />
-                        Block user
+                        <span>Block</span>
                       </button>
                     )
                   )}
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                {messagesLoading ? (
-                  <div className="py-8 text-center text-xs text-slate-500">
-                    Loading messages...
-                  </div>
-                ) : messages.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-slate-500">
-                    {activeMeta.otherDeleted
-                      ? 'This user deleted their account and their messages were removed.'
-                      : `Say hello to ${activeMeta.otherDisplayHandle}. Share only what you feel comfortable sharing.`}
-                  </div>
-                ) : (
-                  messages.map((msg) => {
-                    const isMine = msg.senderId === user.uid;
-                    const timeStr = msg.createdAtMs
-                      ? new Date(msg.createdAtMs).toLocaleTimeString(undefined, {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : '';
-                    return (
-                      <div
-                        key={msg.id}
-                        className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                      >
+              {/* Scrollable Message Area with Visible Scrollbar */}
+              <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div
+                  ref={scrollContainerRef}
+                  onScroll={handleMessagesScroll}
+                  className="flex-1 min-h-0 overflow-y-auto chat-scrollbar overscroll-contain p-4 space-y-3"
+                >
+                  {messagesLoading ? (
+                    <div className="py-8 text-center text-xs text-slate-500">
+                      Loading messages...
+                    </div>
+                  ) : messages.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-slate-500">
+                      {activeMeta.otherDeleted
+                        ? 'This user deleted their account and their messages were removed.'
+                        : `Say hello to ${activeMeta.otherDisplayHandle}. Share only what you feel comfortable sharing.`}
+                    </div>
+                  ) : (
+                    messages.map((msg) => {
+                      const isMine = msg.senderId === user.uid;
+                      const isDeleted = Boolean(msg.deleted);
+                      const canDelete = isMine && !isDeleted;
+                      const menuOpen = canDelete && openMessageMenuId === msg.id;
+                      const timeStr = msg.createdAtMs
+                        ? new Date(msg.createdAtMs).toLocaleTimeString(undefined, {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '';
+
+                      return (
                         <div
-                          className={`max-w-[82%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${
-                            isMine
-                              ? 'bg-red-600 text-white'
-                              : 'bg-white border border-slate-200 text-slate-900'
-                          }`}
+                          key={msg.id}
+                          className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                         >
-                          <p>{msg.text}</p>
-                        </div>
-                        <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500 font-mono-tabular">
-                          <span>
-                            @{msg.senderUsername}
-                            {timeStr ? ` · ${timeStr}` : ''}
-                          </span>
-                          {!isMine && onReport && !accountBlocked && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onReport({
-                                  targetType: 'message',
-                                  targetId: msg.id,
-                                  targetUid: msg.senderId,
-                                  targetUsername: msg.senderUsername,
-                                  contextId: activeChat.id,
-                                  targetPreview: msg.text,
-                                })
+                          <div
+                            className={`flex items-start gap-1.5 max-w-[88%] sm:max-w-[82%] ${
+                              isMine ? 'flex-row-reverse' : 'flex-row'
+                            }`}
+                          >
+                            <div
+                              data-message-menu-root={canDelete ? 'true' : undefined}
+                              onContextMenu={
+                                canDelete
+                                  ? (e) => {
+                                      e.preventDefault();
+                                      setOpenMessageMenuId(msg.id);
+                                    }
+                                  : undefined
                               }
-                              className="inline-flex items-center gap-1 text-slate-500 hover:text-red-700 font-sans font-medium"
+                              onTouchStart={
+                                canDelete
+                                  ? (e) => {
+                                      clearLongPressTimer();
+                                      const touch = e.touches[0];
+                                      if (touch) {
+                                        touchStartPosRef.current = {
+                                          x: touch.clientX,
+                                          y: touch.clientY,
+                                        };
+                                      }
+                                      longPressTimerRef.current = window.setTimeout(() => {
+                                        setOpenMessageMenuId(msg.id);
+                                      }, 480);
+                                    }
+                                  : undefined
+                              }
+                              onTouchMove={
+                                canDelete
+                                  ? (e) => {
+                                      const start = touchStartPosRef.current;
+                                      const touch = e.touches[0];
+                                      if (!start || !touch) return;
+                                      if (
+                                        Math.abs(touch.clientX - start.x) > 10 ||
+                                        Math.abs(touch.clientY - start.y) > 10
+                                      ) {
+                                        clearLongPressTimer();
+                                      }
+                                    }
+                                  : undefined
+                              }
+                              onTouchEnd={canDelete ? clearLongPressTimer : undefined}
+                              onTouchCancel={canDelete ? clearLongPressTimer : undefined}
+                              className={`relative rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-words select-text ${
+                                isDeleted
+                                  ? isMine
+                                    ? 'bg-red-50 border border-red-200 text-red-800/80 italic'
+                                    : 'bg-slate-100 border border-slate-200 text-slate-500 italic'
+                                  : isMine
+                                    ? 'bg-red-600 text-white'
+                                    : 'bg-white border border-slate-200 text-slate-900'
+                              }`}
                             >
-                              <Flag className="w-3 h-3" />
-                              Report
-                            </button>
-                          )}
+                              {isDeleted ? (
+                                <p className="inline-flex items-center gap-1.5">
+                                  <Ban className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Message deleted</span>
+                                </p>
+                              ) : (
+                                <p>{msg.text}</p>
+                              )}
+
+                              {menuOpen && (
+                                <div
+                                  role="menu"
+                                  className="absolute right-0 top-full mt-1 z-20 min-w-[172px] bg-white border border-slate-200 rounded-lg shadow-lg py-1"
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenMessageMenuId(null);
+                                      setPendingDeleteMsg(msg);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-xs font-semibold text-red-700 hover:bg-red-50 flex items-center gap-2"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Delete for everyone</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {canDelete && (
+                              <div data-message-menu-root="true" className="relative shrink-0 pt-1">
+                                <button
+                                  type="button"
+                                  aria-label="Message options"
+                                  aria-expanded={menuOpen}
+                                  onClick={() =>
+                                    setOpenMessageMenuId((prev) =>
+                                      prev === msg.id ? null : msg.id,
+                                    )
+                                  }
+                                  className="min-w-[28px] min-h-[28px] p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 flex items-center justify-center transition-colors"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500 font-mono-tabular">
+                            <span>
+                              @{msg.senderUsername}
+                              {timeStr ? ` · ${timeStr}` : ''}
+                            </span>
+                            {!isMine && !isDeleted && onReport && !accountBlocked && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onReport({
+                                    targetType: 'message',
+                                    targetId: msg.id,
+                                    targetUid: msg.senderId,
+                                    targetUsername: msg.senderUsername,
+                                    contextId: activeChat.id,
+                                    targetPreview: msg.text,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 text-slate-500 hover:text-red-700 font-sans font-medium"
+                              >
+                                <Flag className="w-3 h-3" />
+                                Report
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })
+                      );
+                    })
+                  )}
+                </div>
+
+                {showNewMessageBtn && (
+                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10">
+                    <button
+                      type="button"
+                      onClick={scrollToBottomSmooth}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-md flex items-center gap-1.5 transition-colors"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                      <span>New message</span>
+                    </button>
+                  </div>
                 )}
-                <div ref={messagesEndRef} />
               </div>
 
+              {/* Fixed Input Footer */}
               {accountBlocked ? (
-                <div className="p-3 bg-white border-t border-slate-200 text-center text-xs text-red-700">
+                <div className="shrink-0 p-3 bg-white border-t border-slate-200 text-center text-xs text-red-700">
                   Your account is currently under review or suspended. Sending messages is disabled.
                 </div>
               ) : activeMeta.otherDeleted ? (
-                <div className="p-3 bg-white border-t border-slate-200 text-center text-xs text-slate-600">
+                <div className="shrink-0 p-3 bg-white border-t border-slate-200 text-center text-xs text-slate-600">
                   This user deleted their account. New messages cannot be sent in this conversation.
                 </div>
               ) : activeMeta.blockedByMe ? (
-                <div className="p-3 bg-white border-t border-slate-200 text-center text-xs text-slate-600">
+                <div className="shrink-0 p-3 bg-white border-t border-slate-200 text-center text-xs text-slate-600">
                   You blocked {activeMeta.otherDisplayHandle}. Unblock to send messages again.
                 </div>
               ) : activeMeta.blockedByOther ? (
-                <div className="p-3 bg-white border-t border-slate-200 text-center text-xs text-red-700">
+                <div className="shrink-0 p-3 bg-white border-t border-slate-200 text-center text-xs text-red-700">
                   You cannot send messages in this conversation.
                 </div>
               ) : (
                 <form
                   onSubmit={handleSend}
-                  className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
+                  className="shrink-0 p-3 bg-white border-t border-slate-200 flex items-center gap-2"
                 >
                   <input
                     type="text"
+                    enterKeyHint="send"
+                    autoComplete="off"
                     maxLength={1000}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
+                    onFocus={() => {
+                      window.setTimeout(() => {
+                        const el = scrollContainerRef.current;
+                        if (el && isNearBottomRef.current) {
+                          el.scrollTop = el.scrollHeight;
+                        }
+                      }, 180);
+                    }}
                     placeholder={`Message ${activeMeta.otherDisplayHandle}...`}
-                    className="flex-1 min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:border-red-500 focus:ring-2 focus:ring-red-500/15 outline-none text-slate-900"
+                    className="flex-1 min-h-[44px] px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-lg focus:border-red-500 focus:ring-2 focus:ring-red-500/15 outline-none text-slate-900"
                   />
                   <button
                     type="submit"
@@ -617,6 +875,19 @@ export function ChatView({
         onConfirm={() => void handleToggleBlock(true)}
         onCancel={() => {
           if (!blockingBusy) setConfirmBlockOpen(false);
+        }}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteMsg)}
+        title="Delete message for everyone?"
+        message='This will permanently remove the original message from the database and show "Message deleted" for both participants.'
+        confirmLabel="Delete for everyone"
+        cancelLabel="Cancel"
+        loading={deletingMessage}
+        onConfirm={() => void handleConfirmDeleteMessage()}
+        onCancel={() => {
+          if (!deletingMessage) setPendingDeleteMsg(null);
         }}
       />
     </div>
