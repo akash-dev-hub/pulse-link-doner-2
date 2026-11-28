@@ -5078,8 +5078,80 @@ async function startServer() {
     }
   });
 
+  // Serve PWA manifest, service worker, offline shell, and icons as real files (never SPA HTML fallback)
+  const distDir = path.join(__dirname, 'dist');
+  const publicDir = path.join(__dirname, 'public');
+  const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(distDir);
+
+  const pwaFiles: Record<
+    string,
+    { filename: string; contentType: string; cacheControl: string; extraHeaders?: Record<string, string> }
+  > = {
+    '/manifest.json': {
+      filename: 'manifest.json',
+      contentType: 'application/manifest+json; charset=utf-8',
+      cacheControl: 'no-cache',
+    },
+    '/sw.js': {
+      filename: 'sw.js',
+      contentType: 'application/javascript; charset=utf-8',
+      cacheControl: 'no-cache, no-store, must-revalidate',
+      extraHeaders: { 'Service-Worker-Allowed': '/' },
+    },
+    '/offline.html': {
+      filename: 'offline.html',
+      contentType: 'text/html; charset=utf-8',
+      cacheControl: 'no-cache',
+    },
+    '/pwa-192x192.png': {
+      filename: 'pwa-192x192.png',
+      contentType: 'image/png',
+      cacheControl: 'public, max-age=86400',
+    },
+    '/pwa-512x512.png': {
+      filename: 'pwa-512x512.png',
+      contentType: 'image/png',
+      cacheControl: 'public, max-age=86400',
+    },
+    '/pwa-maskable-512x512.png': {
+      filename: 'pwa-maskable-512x512.png',
+      contentType: 'image/png',
+      cacheControl: 'public, max-age=86400',
+    },
+    '/apple-touch-icon.png': {
+      filename: 'apple-touch-icon.png',
+      contentType: 'image/png',
+      cacheControl: 'public, max-age=86400',
+    },
+    '/favicon.ico': {
+      filename: 'favicon.ico',
+      contentType: 'image/x-icon',
+      cacheControl: 'public, max-age=86400',
+    },
+  };
+
+  for (const [routePath, meta] of Object.entries(pwaFiles)) {
+    app.get(routePath, (_req, res) => {
+      const candidatePaths = isProd
+        ? [path.join(distDir, meta.filename), path.join(publicDir, meta.filename)]
+        : [path.join(publicDir, meta.filename), path.join(__dirname, meta.filename)];
+      const filePath = candidatePaths.find((candidate) => fs.existsSync(candidate));
+      if (!filePath) {
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
+      res.setHeader('Content-Type', meta.contentType);
+      res.setHeader('Cache-Control', meta.cacheControl);
+      if (meta.extraHeaders) {
+        for (const [headerName, headerValue] of Object.entries(meta.extraHeaders)) {
+          res.setHeader(headerName, headerValue);
+        }
+      }
+      res.sendFile(filePath);
+    });
+  }
+
   // Vite dev middleware or static production serving
-  const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.join(__dirname, 'dist'));
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -5088,7 +5160,6 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.join(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
